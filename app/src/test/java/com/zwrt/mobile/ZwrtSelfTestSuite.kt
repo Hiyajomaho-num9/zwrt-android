@@ -7,9 +7,12 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.zwrt.mobile.model.AiWindowConfig
 import com.zwrt.mobile.model.RouterProfile
 import com.zwrt.mobile.net.RouterSessionEngine
 import com.zwrt.mobile.net.RouterStore
@@ -17,6 +20,7 @@ import com.zwrt.mobile.net.ZwrtApiClient
 import com.zwrt.mobile.ui.SubRoute
 import com.zwrt.mobile.ui.ZwrtViewModel
 import com.zwrt.mobile.ui.screens.AiAccessPortSubScreen
+import com.zwrt.mobile.ui.screens.AiWindowSubScreen
 import com.zwrt.mobile.ui.screens.ClientDetailSubScreen
 import com.zwrt.mobile.ui.screens.DevicesScreen
 import com.zwrt.mobile.ui.screens.MultiDeviceHomeScreen
@@ -60,6 +64,10 @@ class ZwrtSelfTestSuite {
     private val aiEnabled = AtomicBoolean(false)
     private val aiScope = AtomicReference("readonly")
     private val aiToken = AtomicReference("zwrt_ai_testtoken1234567890abcdef")
+    private val guestQuickHitCount = AtomicInteger(0)
+    private val guestQuickEnabled = AtomicBoolean(false)
+    private val lanPutHitCount = AtomicInteger(0)
+    private val llmChatHitCount = AtomicInteger(0)
 
     private fun startMockRouterServer() {
         val ss = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
@@ -167,7 +175,31 @@ class ZwrtSelfTestSuite {
                                 }.toString()
                             }
                             "/v1/ping" -> 200 to """{"ok":true,"version":"1.8.1","router_id":"test_rid"}"""
-                            "/v1/overview" -> 200 to """{"ok":true,"router_id":"test_rid","model":"ZXHN G7615","new_clients":${if (serverHasStranger.get()) 1 else 0},"online_clients":2,"access_channel":"lan"}"""
+                            "/v1/overview" -> 200 to """{"ok":true,"router_id":"test_rid","model":"ZXHN G7615","rx_mbps":428.5,"tx_mbps":96.2,"cpu_pct":12,"mem_pct":38,"new_clients":${if (serverHasStranger.get()) 1 else 0},"online_clients":5,"access_channel":"lan"}"""
+                            "/v1/wifi/guest-quick" -> {
+                                guestQuickHitCount.incrementAndGet()
+                                val obj = runCatching { JSONObject(bodyStr) }.getOrNull()
+                                guestQuickEnabled.set(obj?.optBoolean("enabled", true) ?: true)
+                                200 to """{"ok":true,"guest_on":${guestQuickEnabled.get()}}"""
+                            }
+                            "/v1/network/lan" -> {
+                                lanPutHitCount.incrementAndGet()
+                                200 to """{"ok":true}"""
+                            }
+                            "/v1/chat/completions" -> {
+                                llmChatHitCount.incrementAndGet()
+                                val replyContent = "已识别到你想开启访客热点，请核对下方确认卡后点击确认执行。\n```zwrt-action\n{\"kind\":\"write\",\"router_id\":\"rt_sz\",\"method\":\"POST\",\"path\":\"/v1/wifi/guest-quick\",\"body\":{\"enabled\":true},\"title\":\"开启访客热点\",\"summary\":\"通过模型解析开启主卧主路由访客热点\"}\n```"
+                                val respJson = JSONObject().apply {
+                                    put("id", "chatcmpl-test")
+                                    put("choices", org.json.JSONArray().put(
+                                        JSONObject().put("index", 0).put(
+                                            "message",
+                                            JSONObject().put("role", "assistant").put("content", replyContent)
+                                        )
+                                    ))
+                                }.toString()
+                                200 to respJson
+                            }
                             else -> 200 to """{"ok":true}"""
                         }
 
@@ -204,6 +236,10 @@ class ZwrtSelfTestSuite {
         serverHasVip.set(false)
         aiEnabled.set(false)
         aiScope.set("readonly")
+        guestQuickHitCount.set(0)
+        guestQuickEnabled.set(false)
+        lanPutHitCount.set(0)
+        llmChatHitCount.set(0)
         ZwrtApiClient.invalidateCache()
         startMockRouterServer()
     }
@@ -465,5 +501,162 @@ class ZwrtSelfTestSuite {
         vm.closeSub()
         assertEquals(SubRoute.None, vm.subRoute)
         assertFalse(vm.hasSubBackStack())
+    }
+
+
+    @Test
+    fun test08_aiWindowZeroKeyLocalInspectionAndGuestWifiConfirmationCard() {
+        val prof = RouterProfile(
+            id = "rt_sz",
+            title = "主卧主路由",
+            lanUrl = "http://127.0.0.1:$serverPort",
+            token = "v1.root.9999999999.sig",
+            placeName = "我的家",
+            province = "广东省",
+            city = "深圳市",
+            district = "南山区"
+        )
+        seedProfiles(listOf(prof), prof.id)
+
+        val vm = ZwrtViewModel(app)
+        composeRule.setContent {
+            ZwrtTheme(darkTheme = false) {
+                AiWindowSubScreen(vm = vm)
+            }
+        }
+
+        composeRule.onNodeWithText("AI 窗口").assertIsDisplayed()
+        composeRule.onNodeWithText("本地快捷指令 · 免密钥").assertIsDisplayed()
+
+        // 1. Live read-only inspection against mock router
+        composeRule.onNodeWithText("巡检全屋状态").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("网关实时巡检汇总").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("网关实时巡检汇总").assertIsDisplayed()
+
+        // 2. Write action must show confirmation card and NEVER execute before clicking confirm
+        composeRule.onNodeWithText("开启访客热点").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("确认执行").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("Write action must NOT run before user confirms", 0, guestQuickHitCount.get())
+
+        // 3. Click confirm -> hits real mock router REST endpoint and flips card to done
+        composeRule.onNodeWithText("确认执行").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            guestQuickHitCount.get() == 1 && guestQuickEnabled.get() &&
+                composeRule.onAllNodesWithText("已执行生效").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(1, guestQuickHitCount.get())
+    }
+
+    @Test
+    fun test09_aiWindowEnforcesZeroTierChannelBlockAndTier3HardBlock() {
+        val prof = RouterProfile(
+            id = "rt_remote",
+            title = "父母家路由",
+            lanUrl = "http://127.0.0.1:$serverPort",
+            token = "v1.root.9999999999.sig",
+            ztEnabled = true,
+            ztRouterIp = "10.147.20.1",
+            placeName = "父母家",
+            province = "广东省",
+            city = "佛山市",
+            district = "顺德区"
+        )
+        seedProfiles(listOf(prof), prof.id)
+
+        val vm = ZwrtViewModel(app)
+        composeRule.setContent {
+            ZwrtTheme(darkTheme = false) {
+                AiWindowSubScreen(vm = vm)
+            }
+        }
+
+        // 1. Tier-2 LAN mutation under ZeroTier effective channel -> MUST hard block
+        composeRule.onNodeWithText("异地改网段测试").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("ERR_ZT_CHANNEL_FORBIDDEN").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("ZeroTier blocked LAN mutation must NEVER send HTTP request", 0, lanPutHitCount.get())
+        assertTrue(composeRule.onAllNodesWithText("确认执行").fetchSemanticsNodes().isEmpty())
+
+        // 2. Tier-3 global hard-forbidden endpoint -> MUST hard block
+        composeRule.onNodeWithText("禁区拦截测试").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("ERR_AI_HARD_FORBIDDEN").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun test10_aiWindowOpenAiCompatibleLlmFlowExecutesAndProposesConfirmedWrite() {
+        val prof = RouterProfile(
+            id = "rt_sz",
+            title = "主卧主路由",
+            lanUrl = "http://127.0.0.1:$serverPort",
+            token = "v1.root.9999999999.sig",
+            placeName = "我的家",
+            province = "广东省",
+            city = "深圳市",
+            district = "南山区"
+        )
+        seedProfiles(listOf(prof), prof.id)
+
+        val vm = ZwrtViewModel(app)
+        vm.saveAiWindowConfig(
+            AiWindowConfig(
+                showEntryButton = true,
+                providerId = "custom",
+                baseUrl = "http://127.0.0.1:$serverPort/v1",
+                model = "test-llm",
+                apiKey = "sk-fixture-key"
+            )
+        )
+
+        composeRule.setContent {
+            ZwrtTheme(darkTheme = false) {
+                AiWindowSubScreen(vm = vm)
+            }
+        }
+
+        composeRule.onNodeWithText("自定义兼容接口 · test-llm").assertIsDisplayed()
+        vm.sendAiPrompt("帮我把访客热点打开")
+
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            llmChatHitCount.get() == 1 &&
+                composeRule.onAllNodesWithText("确认执行").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(0, guestQuickHitCount.get())
+
+        composeRule.onNodeWithText("确认执行").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            guestQuickHitCount.get() == 1 &&
+                composeRule.onAllNodesWithText("已执行生效").fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun test11_aiEntryButtonVisibilityToggleWorksInMultiDeviceHome() {
+        val prof = RouterProfile(
+            id = "rt_sz",
+            title = "主卧主路由",
+            lanUrl = "http://127.0.0.1:$serverPort",
+            token = "v1.root.9999999999.sig"
+        )
+        seedProfiles(listOf(prof), prof.id)
+
+        val vm = ZwrtViewModel(app)
+        composeRule.setContent {
+            ZwrtTheme(darkTheme = false) {
+                MultiDeviceHomeScreen(vm = vm)
+            }
+        }
+
+        composeRule.onNodeWithContentDescription("AI 窗口").assertIsDisplayed()
+
+        vm.saveAiWindowConfig(vm.aiWindowConfig.copy(showEntryButton = false))
+        composeRule.waitForIdle()
+        assertTrue(composeRule.onAllNodesWithContentDescription("AI 窗口").fetchSemanticsNodes().isEmpty())
     }
 }

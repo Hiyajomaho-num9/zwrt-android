@@ -182,6 +182,27 @@ fun MultiDeviceHomeScreen(vm: ZwrtViewModel) {
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (vm.aiWindowConfig.showEntryButton) {
+                    Surface(
+                        shape = CircleShape,
+                        color = p.card,
+                        border = BorderStroke(1.dp, p.border),
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .clickable { vm.openSub(SubRoute.AiWindow) }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = "AI 窗口",
+                                tint = p.brand,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+
                 Surface(
                     shape = CircleShape,
                     color = p.card,
@@ -997,6 +1018,30 @@ fun AiAccessPortSubScreen(vm: ZwrtViewModel) {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = p.card,
+                border = BorderStroke(1.dp, p.border),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .clickable { vm.openSub(SubRoute.AiWindowSettings) }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("应用内 AI 窗口设置", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("配置模型服务商、API Key 及顶栏入口按钮", color = p.sub, fontSize = 12.sp)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
+                }
+            }
+
             if (loading) {
                 ZwrtCard {
                     Text("正在读取网关 AI 访问口配置...", color = p.sub, fontSize = 13.sp)

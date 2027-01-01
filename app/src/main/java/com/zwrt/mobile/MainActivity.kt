@@ -171,6 +171,8 @@ fun ZwrtAppRoot(vm: ZwrtViewModel) {
                 SubRoute.MultiDeviceHome -> MultiDeviceHomeScreen(vm)
                 is SubRoute.DeviceLocationEdit -> DeviceLocationEditSubScreen(vm, sub.profileId)
                 SubRoute.AiAccessPort -> AiAccessPortSubScreen(vm)
+                SubRoute.AiWindow -> AiWindowSubScreen(vm)
+                SubRoute.AiWindowSettings -> AiWindowSettingsSubScreen(vm)
             }
         }
     }
@@ -294,6 +296,26 @@ private fun PrimaryTopAppBar(vm: ZwrtViewModel, onOpenHealth: () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (vm.aiWindowConfig.showEntryButton) {
+                Surface(
+                    shape = CircleShape,
+                    color = p.card,
+                    border = BorderStroke(1.dp, p.border),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .clickable { vm.openSub(SubRoute.AiWindow) }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "AI 窗口",
+                            tint = p.brand,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+            }
             // Theme Toggle Circle (Exact 36.dp bordered circle, no overlap!)
             Surface(
                 shape = CircleShape,

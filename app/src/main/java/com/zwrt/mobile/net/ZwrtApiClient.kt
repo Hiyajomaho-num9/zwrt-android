@@ -143,6 +143,20 @@ object ZwrtApiClient {
         timeoutMs = timeoutMs
     )
 
+    suspend fun executeAiRestAction(
+        profile: RouterProfile,
+        method: String,
+        path: String,
+        bodyObj: JSONObject? = null,
+        timeoutMs: Int = 8000
+    ): JSONObject = requestJson(
+        profile = profile,
+        path = path,
+        method = method.uppercase(java.util.Locale.US),
+        bodyObj = bodyObj,
+        timeoutMs = timeoutMs
+    )
+
     private fun parseZeroTierInfo(o: JSONObject?): RouterZeroTierInfo {
         if (o == null) return RouterZeroTierInfo()
         val nArr = o.optJSONArray("networks") ?: JSONArray()

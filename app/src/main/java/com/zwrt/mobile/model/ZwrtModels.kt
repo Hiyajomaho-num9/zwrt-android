@@ -782,3 +782,73 @@ data class MeshOverviewState(
     val nodes: List<MeshNodeInfo> = emptyList(),
     val clientNodeMap: Map<String, String> = emptyMap()
 )
+
+
+data class AiProviderPreset(
+    val id: String,
+    val name: String,
+    val baseUrl: String,
+    val defaultModel: String,
+    val desc: String
+)
+
+data class AiWindowConfig(
+    val showEntryButton: Boolean = true,
+    val providerId: String = "deepseek",
+    val baseUrl: String = "https://api.deepseek.com/v1",
+    val model: String = "deepseek-chat",
+    val apiKey: String = ""
+) {
+    fun hasRemoteModelReady(): Boolean {
+        val urlOk = baseUrl.trim().startsWith("http://") || baseUrl.trim().startsWith("https://")
+        if (!urlOk || model.isBlank()) return false
+        return providerId == "ollama" || apiKey.isNotBlank()
+    }
+}
+
+data class AiMetricRow(
+    val label: String,
+    val value: String,
+    val accent: String = "normal" // "normal" | "ok" | "warn" | "err" | "brand"
+)
+
+data class AiMetricCard(
+    val title: String,
+    val subtitle: String = "",
+    val rows: List<AiMetricRow> = emptyList()
+)
+
+data class AiActionProposal(
+    val routerId: String,
+    val routerTitle: String,
+    val routerRegion: String,
+    val channelLabel: String,
+    val isLanChannel: Boolean,
+    val method: String,
+    val path: String,
+    val bodyJson: String,
+    val title: String,
+    val summary: String,
+    val status: String = "pending", // "pending" | "executing" | "done" | "cancelled" | "failed"
+    val resultDetail: String = ""
+)
+
+data class AiGuardBlockCard(
+    val code: String,
+    val title: String,
+    val routerTitle: String,
+    val routerRegion: String,
+    val channelLabel: String,
+    val reason: String,
+    val isZeroTierGuard: Boolean
+)
+
+data class AiChatMessage(
+    val id: String,
+    val isUser: Boolean,
+    val text: String,
+    val metricCard: AiMetricCard? = null,
+    val actionProposal: AiActionProposal? = null,
+    val guardBlock: AiGuardBlockCard? = null,
+    val timestampMs: Long = System.currentTimeMillis()
+)

@@ -1112,6 +1112,7 @@ fun ToolboxScreen(
             newAdminPwd = ""
             activeModal = "pwd"
         },
+        GridTool("AI窗口", Icons.Rounded.AutoAwesome) { vm.openSub(SubRoute.AiWindow) },
         GridTool("AI访问口", Icons.Rounded.Terminal) { vm.openSub(SubRoute.AiAccessPort) },
         GridTool("备份恢复", Icons.Rounded.CloudDownload) { vm.exportAndShareBackup() },
         GridTool("立即重启", Icons.Rounded.RestartAlt) { activeModal = "reboot" }

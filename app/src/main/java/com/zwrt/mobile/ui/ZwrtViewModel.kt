@@ -9,6 +9,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.zwrt.mobile.model.*
+import com.zwrt.mobile.net.AiAssistantEngine
 import com.zwrt.mobile.net.PhysicalNetworkMonitor
 import com.zwrt.mobile.net.RouterSessionEngine
 import com.zwrt.mobile.net.RouterStore
@@ -68,6 +69,8 @@ sealed class SubRoute {
     data object MultiDeviceHome : SubRoute()
     data class DeviceLocationEdit(val profileId: String) : SubRoute()
     data object AiAccessPort : SubRoute()
+    data object AiWindow : SubRoute()
+    data object AiWindowSettings : SubRoute()
 }
 
 /**
@@ -81,6 +84,15 @@ class ZwrtViewModel(app: Application) : AndroidViewModel(app) {
         private set
 
     var safeApplyEnabled by mutableStateOf(store.isSafeApplyEnabled())
+        private set
+
+    var aiWindowConfig by mutableStateOf(store.getAiWindowConfig())
+        private set
+
+    var aiMessages by mutableStateOf<List<AiChatMessage>>(emptyList())
+        private set
+
+    var aiBusy by mutableStateOf(false)
         private set
 
     var profiles by mutableStateOf(store.getProfiles())
@@ -581,6 +593,127 @@ class ZwrtViewModel(app: Application) : AndroidViewModel(app) {
                 })
             } catch (e: Exception) {
                 showToast("导出备份失败: ${e.message}")
+            }
+        }
+    }
+
+    fun saveAiWindowConfig(cfg: AiWindowConfig) {
+        store.saveAiWindowConfig(cfg)
+        aiWindowConfig = store.getAiWindowConfig()
+    }
+
+    fun clearAiConversation() {
+        aiMessages = emptyList()
+    }
+
+    fun sendAiPrompt(rawPrompt: String) {
+        val text = rawPrompt.trim()
+        if (text.isBlank() || aiBusy) return
+        val userMsg = AiChatMessage(
+            id = java.util.UUID.randomUUID().toString(),
+            isUser = true,
+            text = text
+        )
+        val snapshotHistory = aiMessages
+        aiMessages = aiMessages + userMsg
+        aiBusy = true
+        viewModelScope.launch {
+            try {
+                val reply = AiAssistantEngine.handleUserPrompt(
+                    prompt = text,
+                    config = aiWindowConfig,
+                    profiles = profiles,
+                    activeProfile = activeProfile,
+                    activeChannel = activeChannel,
+                    activeOverview = overview,
+                    activeClients = clients,
+                    history = snapshotHistory
+                )
+                aiMessages = aiMessages + reply
+            } catch (e: Exception) {
+                aiMessages = aiMessages + AiChatMessage(
+                    id = java.util.UUID.randomUUID().toString(),
+                    isUser = false,
+                    text = "指令处理异常：${e.message ?: "未知错误"}"
+                )
+            } finally {
+                aiBusy = false
+            }
+        }
+    }
+
+    fun cancelAiAction(messageId: String) {
+        aiMessages = aiMessages.map { msg ->
+            if (msg.id == messageId && msg.actionProposal != null && msg.actionProposal.status == "pending") {
+                msg.copy(actionProposal = msg.actionProposal.copy(status = "cancelled", resultDetail = "用户已取消"))
+            } else msg
+        }
+    }
+
+    fun confirmAiAction(messageId: String) {
+        val targetMsg = aiMessages.firstOrNull { it.id == messageId } ?: return
+        val prop = targetMsg.actionProposal ?: return
+        if (prop.status != "pending") return
+
+        val prof = profiles.firstOrNull { it.id == prop.routerId } ?: activeProfile
+        val ch = AiAssistantEngine.resolveEffectiveChannel(prof, activeProfile, activeChannel)
+        val bodyObj = runCatching {
+            if (prop.bodyJson.isBlank()) null else JSONObject(prop.bodyJson)
+        }.getOrNull()
+
+        // Re-verify safety right before sending (channel might have changed from LAN to ZeroTier!)
+        val guard = AiAssistantEngine.evaluateActionSafety(prof, ch, prop.method, prop.path, bodyObj)
+        if (guard != null) {
+            aiMessages = aiMessages.map { m ->
+                if (m.id == messageId) {
+                    m.copy(
+                        actionProposal = prop.copy(status = "failed", resultDetail = guard.code),
+                        guardBlock = guard
+                    )
+                } else m
+            }
+            showToast(guard.title)
+            return
+        }
+
+        aiMessages = aiMessages.map { m ->
+            if (m.id == messageId) m.copy(actionProposal = prop.copy(status = "executing")) else m
+        }
+
+        viewModelScope.launch {
+            runCatching {
+                ZwrtApiClient.executeAiRestAction(prof, prop.method, prop.path, bodyObj)
+            }.onSuccess {
+                aiMessages = aiMessages.map { m ->
+                    if (m.id == messageId) {
+                        m.copy(
+                            actionProposal = prop.copy(
+                                status = "done",
+                                resultDetail = "已成功下发至 ${prof.title}"
+                            )
+                        )
+                    } else m
+                }
+                if (prop.path == "/v1/clients/action" && prop.bodyJson.contains("ack_all_new")) {
+                    RouterSessionEngine.clearAllNewClientsLocally()
+                    clients = clients.map { if (it.isNew) it.copy(isNew = false) else it }
+                    overview = overview.copy(newClients = 0)
+                } else if (prof.id == activeProfile.id) {
+                    refreshClientsNow()
+                }
+                showToast("${prop.title} 已执行生效")
+            }.onFailure { err ->
+                aiMessages = aiMessages.map { m ->
+                    if (m.id == messageId) {
+                        m.copy(
+                            actionProposal = prop.copy(
+                                status = "failed",
+                                resultDetail = err.message ?: "执行未成功"
+                            )
+                        )
+                    } else m
+                }
+                showToast("执行失败: ${err.message}")
             }
         }
     }

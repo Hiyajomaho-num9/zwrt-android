@@ -1,6 +1,7 @@
 package com.zwrt.mobile.net
 
 import android.content.Context
+import com.zwrt.mobile.model.AiWindowConfig
 import com.zwrt.mobile.model.OverviewState
 import com.zwrt.mobile.model.PhysicalPortInfo
 import com.zwrt.mobile.model.PonOpticalInfo
@@ -341,6 +342,34 @@ class RouterStore(context: Context) {
             })
         }
         prefs.edit().putString("speed_history_json", arr.toString()).apply()
+    }
+
+    fun getAiWindowConfig(): AiWindowConfig {
+        val raw = prefs.getString("ai_window_config_json", null)
+        if (raw.isNullOrBlank()) return AiWindowConfig()
+        return try {
+            val o = JSONObject(raw)
+            AiWindowConfig(
+                showEntryButton = o.optBoolean("showEntryButton", true),
+                providerId = o.optString("providerId", "deepseek").ifBlank { "deepseek" },
+                baseUrl = o.optString("baseUrl", "https://api.deepseek.com/v1"),
+                model = o.optString("model", "deepseek-chat"),
+                apiKey = o.optString("apiKey", "")
+            )
+        } catch (_: Exception) {
+            AiWindowConfig()
+        }
+    }
+
+    fun saveAiWindowConfig(cfg: AiWindowConfig) {
+        val o = JSONObject().apply {
+            put("showEntryButton", cfg.showEntryButton)
+            put("providerId", cfg.providerId)
+            put("baseUrl", cfg.baseUrl.trim().trimEnd('/'))
+            put("model", cfg.model.trim())
+            put("apiKey", cfg.apiKey.trim())
+        }
+        prefs.edit().putString("ai_window_config_json", o.toString()).apply()
     }
 
     fun clearSpeedHistory() {
