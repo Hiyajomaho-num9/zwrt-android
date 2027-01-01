@@ -108,7 +108,7 @@ private val PON_MODE_OPTS = listOf("xgpon" to "XG-PON (10G 非对称)", "xgspon"
 private val WIFI_ENC_OPTS = listOf("sae-mixed" to "WPA2 / WPA3 混合加密", "sae" to "WPA3 个人版", "psk2" to "WPA2 个人版", "none" to "不加密")
 private val WIFI_PWR_OPTS = listOf("100" to "穿墙增强", "75" to "标准均衡", "50" to "节能低辐射")
 private val WIFI_BW5G_OPTS = listOf("HE160" to "160 MHz", "HE80" to "80 MHz", "HE40" to "40 MHz", "HE20" to "20 MHz")
-private val GUEST_BAND_OPTS = listOf("dual" to "2.4G 与 5G 双频", "5g" to "仅 5G 频段", "2g" to "仅 2.4G 频段")
+private val GUEST_BAND_OPTS = listOf("dual" to "双频并发", "5g" to "仅 5G 频段", "2g" to "仅 2.4G 频段")
 private val LEASE_TIME_OPTS = listOf("2h" to "2 小时", "12h" to "12 小时", "24h" to "24 小时", "7d" to "7 天")
 private val FWD_PROTO_OPTS = listOf("tcp udp" to "TCP + UDP", "tcp" to "仅 TCP", "udp" to "仅 UDP")
 
@@ -292,7 +292,7 @@ fun HomeGuestQuickSubScreen(vm: ZwrtViewModel) {
         }
     }
 
-    val gBand = GUEST_BAND_OPTS.firstOrNull { it.first == (cfg?.guestBand ?: "dual") }?.second ?: "2.4G 与 5G 双频"
+    val gBand = GUEST_BAND_OPTS.firstOrNull { it.first == (cfg?.guestBand ?: "dual") }?.second ?: "双频并发"
 
     Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
         UnifiedNavBar(title = "访客热点", onBack = { vm.closeSub() })
@@ -907,7 +907,7 @@ fun PonSubScreen(vm: ZwrtViewModel) {
                         GroupedSurface {
                             SettingNavRow("IPTV 专网桥接", if (cfg.iptvEnable) "${cfg.iptvPort} · VLAN ${cfg.iptvVlan}" else "未开启") { push("pon_iptv") }
                             Divider(color = p.border, thickness = 0.8.dp)
-                            val snTail = if (cfg.sn.length > 6) "SN ${cfg.sn.takeLast(6)}" else "序列号与协议"
+                            val snTail = if (cfg.sn.length > 6) "SN ${cfg.sn.takeLast(6)}" else "高级参数"
                             SettingNavRow("高级光路参数", snTail) { push("pon_adv") }
                         }
                     }
@@ -961,7 +961,7 @@ fun WifiSubScreen(vm: ZwrtViewModel, initialGuest: Boolean = false) {
             }
 
             "wifi_radio" -> {
-                UnifiedNavBar(title = "射频与信道", onBack = { pop() })
+                UnifiedNavBar(title = "射频参数", onBack = { pop() })
                 Column(
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1126,7 +1126,7 @@ fun WifiSubScreen(vm: ZwrtViewModel, initialGuest: Boolean = false) {
                             Divider(color = p.border, thickness = 0.8.dp)
                             val pwrTxt = WIFI_PWR_OPTS.firstOrNull { it.first == cfg.pwrMode }?.second ?: "穿墙增强"
                             val bwTxt = WIFI_BW5G_OPTS.firstOrNull { it.first == cfg.bw5g }?.second ?: cfg.bw5g
-                            SettingNavRow("射频与信道", "$pwrTxt · $bwTxt") { push("wifi_radio") }
+                            SettingNavRow("射频参数", "$pwrTxt · $bwTxt") { push("wifi_radio") }
                             Divider(color = p.border, thickness = 0.8.dp)
                             SettingNavRow("连网二维码", "查看") { push("wifi_qr") }
                         }
@@ -1240,7 +1240,7 @@ fun GuestWifiSubScreen(vm: ZwrtViewModel) {
                         GroupedSurface {
                             SettingNavRow(
                                 title = "开放频段",
-                                valueText = GUEST_BAND_OPTS.firstOrNull { it.first == cfg.guestBand }?.second ?: "2.4G 与 5G 双频",
+                                valueText = GUEST_BAND_OPTS.firstOrNull { it.first == cfg.guestBand }?.second ?: "双频并发",
                                 onClick = { page = "pick_band" }
                             )
                         }
@@ -1314,7 +1314,7 @@ fun LanSubScreen(vm: ZwrtViewModel) {
             }
 
             "lan_dhcp" -> {
-                UnifiedNavBar(title = "地址池与租期", onBack = { pop() })
+                UnifiedNavBar(title = "DHCP 地址池", onBack = { pop() })
                 Column(
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1501,7 +1501,7 @@ fun LanSubScreen(vm: ZwrtViewModel) {
                             if (cfg.dhcpEnable) {
                                 Divider(color = p.border, thickness = 0.8.dp)
                                 val lt = LEASE_TIME_OPTS.firstOrNull { it.first == cfg.leaseTime }?.second ?: cfg.leaseTime
-                                SettingNavRow("地址池与租期", "${cfg.startOffset} 起 (${cfg.limitCount} 个) · $lt") { push("lan_dhcp") }
+                                SettingNavRow("DHCP 地址池", "${cfg.startOffset} 起 (${cfg.limitCount} 个) · $lt") { push("lan_dhcp") }
                             }
                         }
                         GroupedSurface {
@@ -1943,11 +1943,11 @@ fun FirewallSubScreen(vm: ZwrtViewModel, initialTab: String = "zones") {
 
             else -> {
                 UnifiedNavBar(
-                    title = "防火墙与 NAT",
+                    title = "防火墙",
                     onBack = { vm.closeSub() },
                     rightText = if (saving) "保存中" else "保存",
                     rightEnabled = !saving && !loading,
-                    onRightClick = { persistFw(cfg, "防火墙与 NAT 配置已保存", popAfter = false) }
+                    onRightClick = { persistFw(cfg, "防火墙配置已保存", popAfter = false) }
                 )
                 if (loading) {
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

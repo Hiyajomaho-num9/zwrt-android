@@ -912,7 +912,7 @@ fun ChannelAnalyzerSubScreen(vm: ZwrtViewModel) {
                     Icon(Icons.Rounded.ChevronLeft, contentDescription = null, tint = CzText)
                     Text("返回", color = CzText, fontSize = 13.sp)
                 }
-                Text("Wi-Fi 频谱与信道分析", color = CzGold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("信道分析", color = CzGold, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Surface(
                     shape = RoundedCornerShape(999.dp),
                     color = CzGold.copy(alpha = 0.18f),

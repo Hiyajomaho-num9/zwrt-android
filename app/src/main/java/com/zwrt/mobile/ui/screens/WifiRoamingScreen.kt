@@ -802,7 +802,7 @@ fun WifiRoamingSubScreen(vm: ZwrtViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("实时信号与漫游切换曲线", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text("信号波动曲线", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     Text("蓝线:信号dBm · 金虚线:切换点 · 红点:丢包", color = p.sub, fontSize = 10.5.sp)
                 }
                 RoamingWaveformCanvas(samples = samples, palette = p)

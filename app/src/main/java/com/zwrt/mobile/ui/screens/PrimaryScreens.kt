@@ -424,7 +424,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("今日流量与活跃终端", color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                    Text("今日流量", color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
@@ -947,7 +947,7 @@ fun NetworkScreen(vm: ZwrtViewModel) {
         // Group 1: Broadband & Fiber
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "宽带与光纤",
+                text = "外网接入",
                 color = p.sub,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -982,7 +982,7 @@ fun NetworkScreen(vm: ZwrtViewModel) {
         // Group 2: Wireless & Mesh
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "无线与组网",
+                text = "无线设置",
                 color = p.sub,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -1012,7 +1012,7 @@ fun NetworkScreen(vm: ZwrtViewModel) {
         // Group 3: LAN, QoS & Security
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = "局域网与安全",
+                text = "高级网络",
                 color = p.sub,
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.Medium,
@@ -1038,7 +1038,7 @@ fun NetworkScreen(vm: ZwrtViewModel) {
                 )
                 Divider(color = p.border, thickness = 0.8.dp)
                 SettingNavRow(
-                    title = "防火墙与 NAT",
+                    title = "防火墙",
                     valueText = normOffloadLabel(ov.offloadingType),
                     onClick = { vm.openSub(SubRoute.Firewall("zones")) }
                 )
@@ -1124,12 +1124,12 @@ fun ToolboxScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         ZwrtCard {
-            Text("诊断与管控工具", color = p.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("网络工具", color = p.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             ToolIconGrid(items = diagTools.map { Triple(it.label, it.icon, it.onClick) }, tint = p.brand)
         }
 
         ZwrtCard {
-            Text("系统与硬件维护", color = p.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+            Text("系统管理", color = p.sub, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
             ToolIconGrid(items = sysTools.map { Triple(it.label, it.icon, it.onClick) }, tint = p.brand)
         }
 
@@ -1286,7 +1286,7 @@ fun ToolboxScreen(
 
         "conns" -> AlertDialog(
             onDismissRequest = { activeModal = null },
-            title = { Text("实时活动连接与硬件卸载", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            title = { Text("活动连接", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
             text = {
                 Column(
                     modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),

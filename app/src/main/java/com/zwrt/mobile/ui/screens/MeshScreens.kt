@@ -424,7 +424,7 @@ fun MeshSubScreen(vm: ZwrtViewModel) {
 
             "roam_cfg" -> {
                 UnifiedNavBar(
-                    title = "漫游与频段引导",
+                    title = "漫游策略",
                     onBack = { pop() },
                     rightText = if (busy) "保存中" else "保存",
                     rightEnabled = !busy,
@@ -918,7 +918,7 @@ fun MeshSubScreen(vm: ZwrtViewModel) {
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         if (locked) {
-                            WifiOnlyLockBanner("Mesh 组网开关与角色切换")
+                            WifiOnlyLockBanner("Mesh 组网")
                         }
 
                         GroupedSurface {
@@ -1077,7 +1077,7 @@ fun MeshSubScreen(vm: ZwrtViewModel) {
 
                             GroupedSurface {
                                 SettingNavRow(
-                                    title = "漫游与频段引导",
+                                    title = "漫游策略",
                                     valueText = roamSummary,
                                     onClick = { push("roam_cfg") }
                                 )

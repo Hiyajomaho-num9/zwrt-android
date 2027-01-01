@@ -942,7 +942,7 @@ fun RouterManagerSubScreen(vm: ZwrtViewModel) {
 
     Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
         SubPageTopBar(
-            title = "我的路由器与连接通道",
+            title = "我的路由器",
             onBack = { vm.closeSub() }
         )
 

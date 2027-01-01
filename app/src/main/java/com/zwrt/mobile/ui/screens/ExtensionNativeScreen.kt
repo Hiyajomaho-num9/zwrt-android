@@ -391,7 +391,7 @@ fun ExtensionNativeSubScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("核心开关与主节点 (UCI 直连)", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("运行控制 (UCI 直连)", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
 
                                 SwitchRowItem("PassWall 2 总开关", "对应 passwall2.@global[0].enabled", pwEnabled) { pwEnabled = it }
 
