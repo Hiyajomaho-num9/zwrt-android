@@ -222,7 +222,12 @@ fun DevicePairingWizardScreen(vm: ZwrtViewModel, editProfileId: String?) {
             ztNetworkId = ztNetworkId.trim().lowercase(),
             ztRouterIp = ztRouterIp.trim(),
             ztRouterPort = ztRouterPort.toIntOrNull()?.coerceIn(1, 65535) ?: 9443,
-            ztRouterNodeId = ztRouterNodeId.trim().lowercase()
+            ztRouterNodeId = ztRouterNodeId.trim().lowercase(),
+            placeName = existing?.placeName?.ifBlank { "我的家" } ?: "我的家",
+            province = existing?.province.orEmpty(),
+            city = existing?.city.orEmpty(),
+            district = existing?.district.orEmpty(),
+            addressDetail = existing?.addressDetail.orEmpty()
         )
         vm.savePairedProfile(finalProfile, authedCaps)
         vm.showToast("路由器「${finalProfile.title}」配对完成")

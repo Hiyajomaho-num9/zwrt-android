@@ -1112,6 +1112,7 @@ fun ToolboxScreen(
             newAdminPwd = ""
             activeModal = "pwd"
         },
+        GridTool("AI访问口", Icons.Rounded.Terminal) { vm.openSub(SubRoute.AiAccessPort) },
         GridTool("备份恢复", Icons.Rounded.CloudDownload) { vm.exportAndShareBackup() },
         GridTool("立即重启", Icons.Rounded.RestartAlt) { activeModal = "reboot" }
     )
@@ -1412,7 +1413,7 @@ fun ToolboxScreen(
         "reboot" -> AlertDialog(
             onDismissRequest = { activeModal = null },
             title = { Text("确认立即重启路由器？", fontSize = 16.sp, fontWeight = FontWeight.Bold) },
-            text = { Text("重启过程约需 45~60 秒，期间家庭 Wi-Fi 与宽带将短暂中断。", fontSize = 13.sp) },
+            text = { Text("重启过程约需 45~60 秒，期间家庭无线网络及宽带将短暂中断。", fontSize = 13.sp) },
             confirmButton = {
                 Button(
                     colors = ButtonDefaults.buttonColors(containerColor = p.err),

@@ -48,7 +48,12 @@ class RouterStore(context: Context) {
                         ztNetworkId = o.optString("ztNetworkId", ""),
                         ztRouterIp = o.optString("ztRouterIp", ""),
                         ztRouterPort = o.optInt("ztRouterPort", 9443),
-                        ztRouterNodeId = o.optString("ztRouterNodeId", "")
+                        ztRouterNodeId = o.optString("ztRouterNodeId", ""),
+                        placeName = o.optString("placeName", "我的家").ifBlank { "我的家" },
+                        province = o.optString("province", ""),
+                        city = o.optString("city", ""),
+                        district = o.optString("district", ""),
+                        addressDetail = o.optString("addressDetail", "")
                     )
                 )
             }
@@ -76,6 +81,11 @@ class RouterStore(context: Context) {
                     put("ztRouterIp", p.ztRouterIp)
                     put("ztRouterPort", p.ztRouterPort)
                     put("ztRouterNodeId", p.ztRouterNodeId)
+                    put("placeName", p.placeName)
+                    put("province", p.province)
+                    put("city", p.city)
+                    put("district", p.district)
+                    put("addressDetail", p.addressDetail)
                 }
             )
         }

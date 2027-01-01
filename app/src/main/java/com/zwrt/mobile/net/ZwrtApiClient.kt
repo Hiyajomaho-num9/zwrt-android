@@ -1553,4 +1553,33 @@ object ZwrtApiClient {
     suspend fun postMeshNodeAction(profile: RouterProfile, body: JSONObject): JSONObject {
         return requestJson(profile, "/v1/network/mesh/node/action", "POST", body, timeoutMs = 12000)
     }
+
+    private fun parseAiAccess(o: JSONObject): AiAccessState = AiAccessState(
+        enabled = o.optBoolean("enabled", false),
+        scope = o.optString("scope", "readonly").ifBlank { "readonly" },
+        token = o.optString("token", ""),
+        lanUrl = o.optString("lan_url", ""),
+        ztUrl = o.optString("zt_url", ""),
+        accessChannel = o.optString("access_channel", "lan")
+    )
+
+    suspend fun fetchAiAccess(profile: RouterProfile): AiAccessState {
+        val o = requestJson(profile, "/v1/ai/access", timeoutMs = 8000)
+        return parseAiAccess(o)
+    }
+
+    suspend fun saveAiAccess(
+        profile: RouterProfile,
+        enabled: Boolean,
+        scope: String,
+        regenerate: Boolean = false
+    ): AiAccessState {
+        val body = JSONObject().apply {
+            put("enabled", enabled)
+            put("scope", scope)
+            put("regenerate", regenerate)
+        }
+        val o = requestJson(profile, "/v1/ai/access", "PUT", body, timeoutMs = 10000)
+        return parseAiAccess(o)
+    }
 }

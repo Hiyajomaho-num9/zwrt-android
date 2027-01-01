@@ -85,12 +85,25 @@ fun ZwrtAppRoot(vm: ZwrtViewModel) {
     // 3. On HOME tab (or unpaired initial pairing) -> double-press within 2s to exit
     BackHandler(enabled = true) {
         when {
+            vm.subRoute == SubRoute.MultiDeviceHome -> {
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastExitBackMs <= 2000L) {
+                    activity?.finish()
+                } else {
+                    lastExitBackMs = now
+                    Toast.makeText(ctx, "再按一次退出程序", Toast.LENGTH_SHORT).show()
+                }
+            }
             vm.subRoute != SubRoute.None && (vm.activeProfile.token.isNotBlank() || vm.hasSubBackStack()) -> {
                 vm.closeSub()
             }
             vm.subRoute == SubRoute.None && vm.currentTab != PrimaryTab.HOME -> {
                 lastExitBackMs = 0L
                 vm.selectTab(PrimaryTab.HOME)
+            }
+            vm.subRoute == SubRoute.None && vm.currentTab == PrimaryTab.HOME && vm.profiles.size >= 2 -> {
+                lastExitBackMs = 0L
+                vm.closeAllSub(SubRoute.MultiDeviceHome)
             }
             else -> {
                 val now = android.os.SystemClock.elapsedRealtime()
@@ -155,6 +168,9 @@ fun ZwrtAppRoot(vm: ZwrtViewModel) {
                 is SubRoute.LuciWeb -> LuciWebViewSubScreen(vm, sub.title, sub.luciPath, sub.webPort, sub.initialStandalone, sub.standalonePath)
                 is SubRoute.DevicePairing -> DevicePairingWizardScreen(vm, sub.editProfileId)
                 SubRoute.RouterManager -> RouterManagerSubScreen(vm)
+                SubRoute.MultiDeviceHome -> MultiDeviceHomeScreen(vm)
+                is SubRoute.DeviceLocationEdit -> DeviceLocationEditSubScreen(vm, sub.profileId)
+                SubRoute.AiAccessPort -> AiAccessPortSubScreen(vm)
             }
         }
     }
@@ -239,7 +255,7 @@ private fun PrimaryTopAppBar(vm: ZwrtViewModel, onOpenHealth: () -> Unit) {
                 .weight(1f, fill = false)
                 .padding(end = 10.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .clickable { vm.openSub(SubRoute.RouterManager) }
+                .clickable { vm.openSub(SubRoute.MultiDeviceHome) }
         ) {
             Row(
                 modifier = Modifier.padding(start = 5.dp, end = 11.dp, top = 5.dp, bottom = 5.dp),
@@ -247,21 +263,26 @@ private fun PrimaryTopAppBar(vm: ZwrtViewModel, onOpenHealth: () -> Unit) {
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 ZwrtBrandLogo(modifier = Modifier.size(28.dp))
-                Column {
+                Column(modifier = Modifier.widthIn(max = 210.dp)) {
                     Text(
-                        text = vm.overview.model.ifBlank { vm.activeProfile.title },
+                        text = vm.activeProfile.title.ifBlank { vm.overview.model.ifBlank { "ZWRT 路由器" } },
                         color = p.text,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        lineHeight = 16.sp
+                        lineHeight = 16.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
+                    val regionTxt = vm.activeProfile.regionShort()
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(chColor))
                         Text(
-                            text = chText,
+                            text = if (regionTxt.isNotBlank()) "$chText · $regionTxt" else chText,
                             color = p.sub,
                             fontSize = 10.5.sp,
-                            lineHeight = 13.sp
+                            lineHeight = 13.sp,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     }
                 }

@@ -65,6 +65,9 @@ sealed class SubRoute {
     ) : SubRoute()
     data class DevicePairing(val editProfileId: String? = null) : SubRoute()
     data object RouterManager : SubRoute()
+    data object MultiDeviceHome : SubRoute()
+    data class DeviceLocationEdit(val profileId: String) : SubRoute()
+    data object AiAccessPort : SubRoute()
 }
 
 /**
@@ -145,6 +148,8 @@ class ZwrtViewModel(app: Application) : AndroidViewModel(app) {
         phoneOnWifi = PhysicalNetworkMonitor.snapshot.value.hasWifi
         if (activeProfile.token.isBlank()) {
             closeAllSub(SubRoute.DevicePairing(editProfileId = activeProfile.id))
+        } else if (profiles.size >= 2) {
+            closeAllSub(SubRoute.MultiDeviceHome)
         }
 
         viewModelScope.launch {
@@ -276,9 +281,35 @@ class ZwrtViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun updateRouterLocation(
+        profileId: String,
+        title: String,
+        placeName: String,
+        province: String,
+        city: String,
+        district: String,
+        addressDetail: String
+    ) {
+        val cur = store.getProfiles().firstOrNull { it.id == profileId } ?: return
+        val updated = cur.copy(
+            title = title.trim().ifBlank { cur.title },
+            placeName = placeName.trim().ifBlank { "我的家" },
+            province = province.trim(),
+            city = city.trim(),
+            district = district.trim(),
+            addressDetail = addressDetail.trim()
+        )
+        store.upsertProfile(updated)
+        profiles = store.getProfiles()
+        if (activeProfile.id == updated.id) {
+            activeProfile = updated
+        }
+    }
+
     fun switchProfile(profile: RouterProfile) {
         store.setActiveProfileId(profile.id)
         activeProfile = profile
+        currentTab = PrimaryTab.HOME
         RouterSessionEngine.reloadAndSwitchProfile(profile)
         if (profile.token.isBlank()) {
             closeAllSub(SubRoute.DevicePairing(editProfileId = profile.id))

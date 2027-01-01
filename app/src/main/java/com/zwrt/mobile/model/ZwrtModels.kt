@@ -13,7 +13,45 @@ data class RouterProfile(
     val ztNetworkId: String = "",    // 16-char hex ZeroTier Network ID
     val ztRouterIp: String = "",     // Router's ZeroTier managed IPv4 (e.g. 10.147.20.1)
     val ztRouterPort: Int = 9443,    // zwrt-agentd HTTPS port on router
-    val ztRouterNodeId: String = ""  // Router's 10-char ZeroTier Node ID
+    val ztRouterNodeId: String = "", // Router's 10-char ZeroTier Node ID
+    val placeName: String = "我的家",
+    val province: String = "",
+    val city: String = "",
+    val district: String = "",
+    val addressDetail: String = ""
+) {
+    fun regionShort(): String {
+        val p = province.replace(Regex("(特别行政区|自治区|[省市])$"), "")
+        val c = city.replace(Regex("(自治州|地区|市)$"), "")
+        val baseTxt = (if (p == c) listOf(c, district) else listOf(p, c, district))
+            .filter { it.isNotBlank() }
+            .joinToString("")
+        val d = addressDetail.trim()
+        return when {
+            baseTxt.isNotBlank() && d.isNotBlank() -> "$baseTxt · $d"
+            baseTxt.isNotBlank() -> baseTxt
+            d.isNotBlank() -> d
+            else -> ""
+        }
+    }
+
+    fun regionFull(): String {
+        if (province.isBlank() && city.isBlank() && district.isBlank()) return ""
+        return if (province == city) {
+            listOf(city, district).filter { it.isNotBlank() }.joinToString(" ")
+        } else {
+            listOf(province, city, district).filter { it.isNotBlank() }.joinToString(" ")
+        }
+    }
+}
+
+data class AiAccessState(
+    val enabled: Boolean = false,
+    val scope: String = "readonly",
+    val token: String = "",
+    val lanUrl: String = "",
+    val ztUrl: String = "",
+    val accessChannel: String = "lan"
 )
 
 data class RouterDescriptor(
