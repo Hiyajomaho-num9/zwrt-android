@@ -741,12 +741,15 @@ fun SqmSubScreen(vm: ZwrtViewModel) {
                     rightText = if (busy) "保存中" else "完成",
                     rightEnabled = !busy,
                     onRightClick = {
+                        val existingVipByMac = vm.parentalOverview.rules
+                            .filter { it.mode == "vip" }
+                            .associateBy { it.mac.uppercase(Locale.US) }
+                        val targetDraft = vipDraftMacs.toSet()
+                        vm.applyOptimisticVipSet(targetDraft)
+                        page = "home"
                         busy = true
                         scope.launch {
                             try {
-                                val existingVipByMac = vm.parentalOverview.rules
-                                    .filter { it.mode == "vip" }
-                                    .associateBy { it.mac.uppercase(Locale.US) }
 
                                 for (client in vm.clients) {
                                     val macUp = client.mac.uppercase(Locale.US)
@@ -795,10 +798,10 @@ fun SqmSubScreen(vm: ZwrtViewModel) {
                                         )
                                     }
                                 }
-                                vm.refreshParentalNow()
-                                page = "home"
+                                vm.syncParentalNowSuspended()
                                 vm.showToast("高优先级终端已更新")
                             } catch (e: Exception) {
+                                vm.refreshParentalNow()
                                 vm.showToast("更新失败: ${e.message}")
                             } finally {
                                 busy = false
@@ -1933,15 +1936,17 @@ fun ClientDetailSubScreen(vm: ZwrtViewModel, mac: String) {
                             onCheckedChange = { nextVip ->
                                 if (!busy) {
                                     busy = true
+                                    val prevRule = vipRule
+                                    vm.applyOptimisticVip(macUpper, nextVip)
                                     scope.launch {
                                         try {
                                             if (nextVip) {
-                                                if (vipRule != null) {
+                                                if (prevRule != null && !prevRule.id.startsWith("opt_vip_")) {
                                                     ZwrtApiClient.postParentalRule(
                                                         vm.activeProfile,
                                                         JSONObject().apply {
                                                             put("action", "toggle")
-                                                            put("id", vipRule.id)
+                                                            put("id", prevRule.id)
                                                             put("enabled", true)
                                                         }
                                                     )
@@ -1968,18 +1973,19 @@ fun ClientDetailSubScreen(vm: ZwrtViewModel, mac: String) {
                                                         }
                                                     )
                                                 }
-                                            } else if (vipRule != null) {
+                                            } else if (prevRule != null && !prevRule.id.startsWith("opt_vip_")) {
                                                 ZwrtApiClient.postParentalRule(
                                                     vm.activeProfile,
                                                     JSONObject().apply {
                                                         put("action", "delete")
-                                                        put("id", vipRule.id)
+                                                        put("id", prevRule.id)
                                                     }
                                                 )
                                             }
-                                            vm.refreshParentalNow()
+                                            vm.syncParentalNowSuspended()
                                             vm.showToast(if (nextVip) "已开启优先转发" else "已关闭优先转发")
                                         } catch (e: Exception) {
+                                            vm.refreshParentalNow()
                                             vm.showToast("操作失败: ${e.message}")
                                         } finally {
                                             busy = false
@@ -1997,6 +2003,7 @@ fun ClientDetailSubScreen(vm: ZwrtViewModel, mac: String) {
                             onCheckedChange = { nextBlocked ->
                                 if (!busy) {
                                     busy = true
+                                    vm.applyOptimisticClientBlock(macUpper, nextBlocked)
                                     scope.launch {
                                         try {
                                             ZwrtApiClient.postClientAction(
@@ -2007,9 +2014,9 @@ fun ClientDetailSubScreen(vm: ZwrtViewModel, mac: String) {
                                                     put("blocked", nextBlocked)
                                                 }
                                             )
-                                            vm.refreshClientsNow()
                                             vm.showToast(if (nextBlocked) "已禁止该终端访问外网" else "已恢复外网访问")
                                         } catch (e: Exception) {
+                                            vm.refreshClientsNow()
                                             vm.showToast("操作失败: ${e.message}")
                                         } finally {
                                             busy = false

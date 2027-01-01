@@ -313,6 +313,29 @@ object RouterSessionEngine {
         startForegroundLoop(resumeAwayMs = 60_000L)
     }
 
+    fun clearAllNewClientsLocally() {
+        val cur = _snapshot.value
+        _snapshot.value = cur.copy(
+            clients = cur.clients.map { if (it.isNew) it.copy(isNew = false) else it },
+            overview = cur.overview.copy(newClients = 0)
+        )
+    }
+
+    fun setClientBlockedLocally(mac: String, blocked: Boolean) {
+        val target = mac.trim().uppercase()
+        if (target.isBlank()) return
+        val cur = _snapshot.value
+        val nextClients = cur.clients.map {
+            if (it.mac.equals(target, ignoreCase = true)) {
+                it.copy(blocked = blocked, isNew = false)
+            } else it
+        }
+        _snapshot.value = cur.copy(
+            clients = nextClients,
+            overview = cur.overview.copy(newClients = nextClients.count { it.isNew })
+        )
+    }
+
     fun refreshClientsAndPluginsNow(forceClients: Boolean = false, refreshPlugins: Boolean = false) {
         val prof = currentProfile()
         if (prof.token.isBlank()) return
@@ -320,7 +343,12 @@ object RouterSessionEngine {
             if (forceClients) {
                 runCatching {
                     val cl = ZwrtApiClient.fetchClients(prof, forceRefresh = true)
-                    _snapshot.value = _snapshot.value.copy(clients = cl)
+                    val curSnap = _snapshot.value
+                    val newCnt = cl.count { it.isNew }
+                    _snapshot.value = curSnap.copy(
+                        clients = cl,
+                        overview = curSnap.overview.copy(newClients = newCnt)
+                    )
                     appContext?.let { StrangerNotifier.checkAndNotify(it, requireStore(), cl) }
                 }
             }

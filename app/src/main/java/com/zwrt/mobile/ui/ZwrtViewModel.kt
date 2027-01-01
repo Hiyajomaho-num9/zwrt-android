@@ -436,12 +436,95 @@ class ZwrtViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun applyOptimisticVip(mac: String, enabled: Boolean) {
+        val macUp = mac.trim().uppercase(java.util.Locale.US)
+        if (macUp.isBlank()) return
+        val cur = parentalOverview
+        val nextRules = cur.rules.toMutableList()
+        val idx = nextRules.indexOfFirst { it.mode == "vip" && it.mac.equals(macUp, ignoreCase = true) }
+        if (enabled) {
+            if (idx >= 0) {
+                nextRules[idx] = nextRules[idx].copy(enabled = true)
+            } else {
+                val dev = clients.firstOrNull { it.mac.equals(macUp, ignoreCase = true) }
+                nextRules.add(
+                    ParentalRuleItem(
+                        id = "opt_vip_$macUp",
+                        name = "优先转发",
+                        enabled = true,
+                        mac = macUp,
+                        clientName = dev?.name.orEmpty(),
+                        clientIp = dev?.ip.orEmpty(),
+                        clientOnline = dev?.online ?: true,
+                        mode = "vip",
+                        targetQueue = 1
+                    )
+                )
+            }
+        } else {
+            nextRules.removeAll { it.mode == "vip" && it.mac.equals(macUp, ignoreCase = true) }
+        }
+        parentalOverview = cur.copy(rules = nextRules)
+    }
+
+    fun applyOptimisticVipSet(targetVipMacs: Set<String>) {
+        val wantUpper = targetVipMacs.map { it.trim().uppercase(java.util.Locale.US) }.toSet()
+        val cur = parentalOverview
+        val kept = cur.rules.filterNot { it.mode == "vip" }.toMutableList()
+        val existingByMac = cur.rules
+            .filter { it.mode == "vip" }
+            .associateBy { it.mac.uppercase(java.util.Locale.US) }
+        wantUpper.forEach { macUp ->
+            val ex = existingByMac[macUp]
+            if (ex != null) {
+                kept.add(ex.copy(enabled = true))
+            } else {
+                val dev = clients.firstOrNull { it.mac.equals(macUp, ignoreCase = true) }
+                kept.add(
+                    ParentalRuleItem(
+                        id = "opt_vip_$macUp",
+                        name = "优先转发",
+                        enabled = true,
+                        mac = macUp,
+                        clientName = dev?.name.orEmpty(),
+                        clientIp = dev?.ip.orEmpty(),
+                        clientOnline = dev?.online ?: true,
+                        mode = "vip",
+                        targetQueue = 1
+                    )
+                )
+            }
+        }
+        parentalOverview = cur.copy(rules = kept)
+    }
+
+    fun applyOptimisticClientBlock(mac: String, blocked: Boolean) {
+        RouterSessionEngine.setClientBlockedLocally(mac, blocked)
+        clients = clients.map {
+            if (it.mac.equals(mac, ignoreCase = true)) it.copy(blocked = blocked, isNew = false) else it
+        }
+    }
+
+    suspend fun syncParentalNowSuspended() {
+        if (activeProfile.token.isBlank()) return
+        runCatching { ZwrtApiClient.fetchParentalOverview(activeProfile) }.onSuccess {
+            parentalOverview = it
+        }
+    }
+
     fun ackAllStrangers() {
+        // 0ms optimistic clear on banner, client list, and bottom tab badge
+        RouterSessionEngine.clearAllNewClientsLocally()
+        clients = clients.map { if (it.isNew) it.copy(isNew = false) else it }
+        overview = overview.copy(newClients = 0)
         viewModelScope.launch {
             runCatching {
                 ZwrtApiClient.postClientAction(activeProfile, JSONObject().put("action", "ack_all_new"))
-                refreshClientsNow()
+            }.onSuccess {
                 showToast("已将当前新设备全部标记为已知终端")
+            }.onFailure { err ->
+                refreshClientsNow()
+                showToast("操作失败: ${err.message}")
             }
         }
     }
