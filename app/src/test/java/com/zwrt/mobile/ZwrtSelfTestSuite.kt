@@ -11,8 +11,11 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
+import com.zwrt.mobile.model.AiChannelProfile
 import com.zwrt.mobile.model.AiWindowConfig
+import com.zwrt.mobile.net.AiAssistantEngine
 import com.zwrt.mobile.model.RouterProfile
 import com.zwrt.mobile.net.RouterSessionEngine
 import com.zwrt.mobile.net.RouterStore
@@ -20,6 +23,7 @@ import com.zwrt.mobile.net.ZwrtApiClient
 import com.zwrt.mobile.ui.SubRoute
 import com.zwrt.mobile.ui.ZwrtViewModel
 import com.zwrt.mobile.ui.screens.AiAccessPortSubScreen
+import com.zwrt.mobile.ui.screens.AiWindowSettingsSubScreen
 import com.zwrt.mobile.ui.screens.AiWindowSubScreen
 import com.zwrt.mobile.ui.screens.ClientDetailSubScreen
 import com.zwrt.mobile.ui.screens.DevicesScreen
@@ -68,6 +72,7 @@ class ZwrtSelfTestSuite {
     private val guestQuickEnabled = AtomicBoolean(false)
     private val lanPutHitCount = AtomicInteger(0)
     private val llmChatHitCount = AtomicInteger(0)
+    private val modelsFetchHitCount = AtomicInteger(0)
 
     private fun startMockRouterServer() {
         val ss = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
@@ -186,6 +191,16 @@ class ZwrtSelfTestSuite {
                                 lanPutHitCount.incrementAndGet()
                                 200 to """{"ok":true}"""
                             }
+                            "/v1/models" -> {
+                                modelsFetchHitCount.incrementAndGet()
+                                200 to """{"object":"list","data":[
+                                    {"id":"DeepSeek-V4-Pro","owned_by":"fixture"},
+                                    {"id":"Qwen4-Max","owned_by":"fixture"},
+                                    {"id":"GLM-5.4","owned_by":"fixture"},
+                                    {"id":"Kimi-K3.2-Flash","owned_by":"fixture"},
+                                    {"id":"MiniMax-M4","owned_by":"fixture"}
+                                ]}"""
+                            }
                             "/v1/chat/completions" -> {
                                 llmChatHitCount.incrementAndGet()
                                 val replyContent = "已识别到你想开启访客热点，请核对下方确认卡后点击确认执行。\n```zwrt-action\n{\"kind\":\"write\",\"router_id\":\"rt_sz\",\"method\":\"POST\",\"path\":\"/v1/wifi/guest-quick\",\"body\":{\"enabled\":true},\"title\":\"开启访客热点\",\"summary\":\"通过模型解析开启主卧主路由访客热点\"}\n```"
@@ -240,6 +255,7 @@ class ZwrtSelfTestSuite {
         guestQuickEnabled.set(false)
         lanPutHitCount.set(0)
         llmChatHitCount.set(0)
+        modelsFetchHitCount.set(0)
         ZwrtApiClient.invalidateCache()
         startMockRouterServer()
     }
@@ -658,5 +674,135 @@ class ZwrtSelfTestSuite {
         vm.saveAiWindowConfig(vm.aiWindowConfig.copy(showEntryButton = false))
         composeRule.waitForIdle()
         assertTrue(composeRule.onAllNodesWithContentDescription("AI 窗口").fetchSemanticsNodes().isEmpty())
+    }
+
+
+    @Test
+    fun test12_aiAutoFetchModelsParsesOpenAiAndOllamaAndUiPicksModel() {
+        val prof = RouterProfile(
+            id = "rt_sz",
+            title = "主卧主路由",
+            lanUrl = "http://127.0.0.1:$serverPort",
+            token = "v1.root.9999999999.sig"
+        )
+        seedProfiles(listOf(prof), prof.id)
+
+        // 1. Direct engine verification for OpenAI /v1/models + Ollama parser
+        val fetched = runBlocking {
+            AiAssistantEngine.fetchAvailableModels("http://127.0.0.1:$serverPort/v1", "sk-fixture")
+        }
+        assertTrue("fetchAvailableModels should succeed", fetched.isSuccess)
+        assertEquals(listOf("DeepSeek-V4-Pro", "Qwen4-Max", "GLM-5.4", "Kimi-K3.2-Flash", "MiniMax-M4"), fetched.getOrNull())
+        val ollamaParsed = AiAssistantEngine.parseModelListResponse("""{"models":[{"name":"qwen2.5:14b"},{"name":"deepseek-r1:8b"}]}""")
+        assertEquals(listOf("qwen2.5:14b", "deepseek-r1:8b"), ollamaParsed)
+
+        // 2. Real Compose UI test: add channel -> auto-fetch models -> filter & pick GLM-5.4 -> save
+        val vm = ZwrtViewModel(app)
+        composeRule.setContent {
+            ZwrtTheme(darkTheme = false) {
+                AiWindowSettingsSubScreen(vm = vm)
+            }
+        }
+
+        composeRule.onNodeWithText("新增渠道").performClick()
+        composeRule.onNodeWithText("https://api.openai.com/v1").performTextInput("http://127.0.0.1:$serverPort/v1")
+        composeRule.onNodeWithText("sk-...").performTextInput("sk-fixture-key")
+        composeRule.onNodeWithText("自动获取模型").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("已自动获取 5 个模型").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("共 5 个").performClick()
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("GLM-5.4").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("GLM").performClick()
+        composeRule.onNodeWithText("GLM-5.4").performClick()
+        composeRule.onNodeWithText("保存渠道").performClick()
+
+        val persisted = RouterStore(app).getAiWindowConfig()
+        assertEquals(1, persisted.channels.size)
+        assertEquals("GLM-5.4", persisted.effectiveModel())
+        assertEquals(5, persisted.activeChannel()?.cachedModels?.size)
+    }
+
+    @Test
+    fun test13_aiMultiChannelManagementAndInChatQuickSwitcher() {
+        val prof = RouterProfile(
+            id = "rt_sz",
+            title = "主卧主路由",
+            lanUrl = "http://127.0.0.1:$serverPort",
+            token = "v1.root.9999999999.sig"
+        )
+        seedProfiles(listOf(prof), prof.id)
+
+        val chA = AiChannelProfile(
+            id = "ch_a",
+            name = "聚合网关A",
+            providerId = "custom",
+            baseUrl = "http://127.0.0.1:$serverPort/v1",
+            apiKey = "sk-fixture-a",
+            model = "DeepSeek-V4-Pro",
+            cachedModels = listOf("DeepSeek-V4-Pro", "Qwen4-Max")
+        )
+        val chB = AiChannelProfile(
+            id = "ch_b",
+            name = "官方通道B",
+            providerId = "custom",
+            baseUrl = "http://127.0.0.1:$serverPort/v1",
+            apiKey = "sk-fixture-b",
+            model = "GLM-5.4",
+            cachedModels = listOf("GLM-5.4", "Kimi-K3.2-Flash")
+        )
+
+        val vm = ZwrtViewModel(app)
+        vm.upsertAiChannel(chA, activate = true)
+        vm.upsertAiChannel(chB, activate = false)
+
+        composeRule.setContent {
+            ZwrtTheme(darkTheme = false) {
+                AiWindowSubScreen(vm = vm)
+            }
+        }
+
+        composeRule.onNodeWithText("聚合网关A · DeepSeek-V4-Pro").assertIsDisplayed()
+        composeRule.onNodeWithText("聚合网关A · DeepSeek-V4-Pro").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("切换模型渠道").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("官方通道B").performClick()
+        composeRule.onNodeWithText("Kimi-K3.2-Flash").performClick()
+
+        composeRule.waitUntil(timeoutMillis = 3000) {
+            composeRule.onAllNodesWithText("官方通道B · Kimi-K3.2-Flash").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals("ch_b", vm.aiWindowConfig.activeChannelId)
+        assertEquals("Kimi-K3.2-Flash", vm.aiWindowConfig.effectiveModel())
+    }
+
+    @Test
+    fun test14_aiChannelDeletionFallsBackToRemainingChannelCleanly() {
+        val prof = RouterProfile(
+            id = "rt_sz",
+            title = "主卧主路由",
+            lanUrl = "http://127.0.0.1:$serverPort",
+            token = "v1.root.9999999999.sig"
+        )
+        seedProfiles(listOf(prof), prof.id)
+
+        val vm = ZwrtViewModel(app)
+        vm.upsertAiChannel(
+            AiChannelProfile("ch_1", "主渠道", "custom", "http://127.0.0.1:$serverPort/v1", "sk-1", "DeepSeek-V4-Pro", listOf("DeepSeek-V4-Pro")),
+            activate = true
+        )
+        vm.upsertAiChannel(
+            AiChannelProfile("ch_2", "备用渠道", "custom", "http://127.0.0.1:$serverPort/v1", "sk-2", "GLM-5.4", listOf("GLM-5.4")),
+            activate = false
+        )
+        assertEquals("ch_1", vm.aiWindowConfig.activeChannelId)
+        vm.deleteAiChannel("ch_1")
+        assertEquals("ch_2", vm.aiWindowConfig.activeChannelId)
+        assertEquals("GLM-5.4", vm.aiWindowConfig.effectiveModel())
     }
 }

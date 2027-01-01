@@ -792,15 +792,46 @@ data class AiProviderPreset(
     val desc: String
 )
 
+data class AiChannelProfile(
+    val id: String,
+    val name: String,
+    val providerId: String = "custom",
+    val baseUrl: String = "",
+    val apiKey: String = "",
+    val model: String = "",
+    val cachedModels: List<String> = emptyList()
+) {
+    fun isReady(): Boolean {
+        val u = baseUrl.trim()
+        val urlOk = u.startsWith("http://") || u.startsWith("https://")
+        if (!urlOk || model.isBlank()) return false
+        return providerId == "ollama" || apiKey.isNotBlank()
+    }
+}
+
 data class AiWindowConfig(
     val showEntryButton: Boolean = true,
+    val activeChannelId: String = "",
+    val channels: List<AiChannelProfile> = emptyList(),
     val providerId: String = "deepseek",
     val baseUrl: String = "https://api.deepseek.com/v1",
     val model: String = "deepseek-chat",
     val apiKey: String = ""
 ) {
+    fun activeChannel(): AiChannelProfile? =
+        channels.firstOrNull { it.id == activeChannelId } ?: channels.firstOrNull()
+
+    fun effectiveProviderId(): String = activeChannel()?.providerId ?: providerId
+    fun effectiveBaseUrl(): String = activeChannel()?.baseUrl ?: baseUrl
+    fun effectiveModel(): String = activeChannel()?.model ?: model
+    fun effectiveApiKey(): String = activeChannel()?.apiKey ?: apiKey
+    fun effectiveChannelName(): String = activeChannel()?.name?.ifBlank { null } ?: ""
+
     fun hasRemoteModelReady(): Boolean {
-        val urlOk = baseUrl.trim().startsWith("http://") || baseUrl.trim().startsWith("https://")
+        val ch = activeChannel()
+        if (ch != null) return ch.isReady()
+        val u = baseUrl.trim()
+        val urlOk = u.startsWith("http://") || u.startsWith("https://")
         if (!urlOk || model.isBlank()) return false
         return providerId == "ollama" || apiKey.isNotBlank()
     }

@@ -1,6 +1,7 @@
 package com.zwrt.mobile.net
 
 import android.content.Context
+import com.zwrt.mobile.model.AiChannelProfile
 import com.zwrt.mobile.model.AiWindowConfig
 import com.zwrt.mobile.model.OverviewState
 import com.zwrt.mobile.model.PhysicalPortInfo
@@ -349,12 +350,67 @@ class RouterStore(context: Context) {
         if (raw.isNullOrBlank()) return AiWindowConfig()
         return try {
             val o = JSONObject(raw)
+            val showBtn = o.optBoolean("showEntryButton", true)
+            val legacyProvider = o.optString("providerId", "deepseek").ifBlank { "deepseek" }
+            val legacyUrl = o.optString("baseUrl", "https://api.deepseek.com/v1")
+            val legacyModel = o.optString("model", "deepseek-chat")
+            val legacyKey = o.optString("apiKey", "")
+
+            val parsedChannels = mutableListOf<AiChannelProfile>()
+            val chArr = o.optJSONArray("channels")
+            if (chArr != null) {
+                for (i in 0 until chArr.length()) {
+                    val c = chArr.optJSONObject(i) ?: continue
+                    val mArr = c.optJSONArray("cachedModels")
+                    val models = mutableListOf<String>()
+                    if (mArr != null) {
+                        for (j in 0 until mArr.length()) {
+                            val mid = mArr.optString(j).trim()
+                            if (mid.isNotEmpty()) models.add(mid)
+                        }
+                    }
+                    parsedChannels.add(
+                        AiChannelProfile(
+                            id = c.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            name = c.optString("name", "自定义渠道").ifBlank { "自定义渠道" },
+                            providerId = c.optString("providerId", "custom").ifBlank { "custom" },
+                            baseUrl = c.optString("baseUrl", "").trim().trimEnd('/'),
+                            apiKey = c.optString("apiKey", "").trim(),
+                            model = c.optString("model", "").trim(),
+                            cachedModels = models.distinct()
+                        )
+                    )
+                }
+            } else if (legacyKey.isNotBlank() || legacyProvider == "ollama") {
+                // Seamless migration from v1.2.0 single-provider config
+                val migId = "ch_migrated"
+                parsedChannels.add(
+                    AiChannelProfile(
+                        id = migId,
+                        name = AiAssistantEngine.presetById(legacyProvider).name,
+                        providerId = legacyProvider,
+                        baseUrl = legacyUrl.trim().trimEnd('/'),
+                        apiKey = legacyKey.trim(),
+                        model = legacyModel.trim(),
+                        cachedModels = if (legacyModel.isNotBlank()) listOf(legacyModel.trim()) else emptyList()
+                    )
+                )
+            }
+
+            val storedActive = o.optString("activeChannelId", "")
+            val effectiveActive = when {
+                parsedChannels.any { it.id == storedActive } -> storedActive
+                parsedChannels.isNotEmpty() -> parsedChannels.first().id
+                else -> ""
+            }
             AiWindowConfig(
-                showEntryButton = o.optBoolean("showEntryButton", true),
-                providerId = o.optString("providerId", "deepseek").ifBlank { "deepseek" },
-                baseUrl = o.optString("baseUrl", "https://api.deepseek.com/v1"),
-                model = o.optString("model", "deepseek-chat"),
-                apiKey = o.optString("apiKey", "")
+                showEntryButton = showBtn,
+                activeChannelId = effectiveActive,
+                channels = parsedChannels,
+                providerId = legacyProvider,
+                baseUrl = legacyUrl,
+                model = legacyModel,
+                apiKey = legacyKey
             )
         } catch (_: Exception) {
             AiWindowConfig()
@@ -362,12 +418,31 @@ class RouterStore(context: Context) {
     }
 
     fun saveAiWindowConfig(cfg: AiWindowConfig) {
+        val chArr = JSONArray()
+        cfg.channels.forEach { c ->
+            val mArr = JSONArray()
+            c.cachedModels.distinct().forEach { mArr.put(it) }
+            chArr.put(
+                JSONObject().apply {
+                    put("id", c.id)
+                    put("name", c.name.trim().ifBlank { "自定义渠道" })
+                    put("providerId", c.providerId)
+                    put("baseUrl", c.baseUrl.trim().trimEnd('/'))
+                    put("apiKey", c.apiKey.trim())
+                    put("model", c.model.trim())
+                    put("cachedModels", mArr)
+                }
+            )
+        }
+        val active = cfg.activeChannel()
         val o = JSONObject().apply {
             put("showEntryButton", cfg.showEntryButton)
-            put("providerId", cfg.providerId)
-            put("baseUrl", cfg.baseUrl.trim().trimEnd('/'))
-            put("model", cfg.model.trim())
-            put("apiKey", cfg.apiKey.trim())
+            put("activeChannelId", active?.id ?: cfg.activeChannelId)
+            put("channels", chArr)
+            put("providerId", active?.providerId ?: cfg.providerId)
+            put("baseUrl", (active?.baseUrl ?: cfg.baseUrl).trim().trimEnd('/'))
+            put("model", (active?.model ?: cfg.model).trim())
+            put("apiKey", (active?.apiKey ?: cfg.apiKey).trim())
         }
         prefs.edit().putString("ai_window_config_json", o.toString()).apply()
     }

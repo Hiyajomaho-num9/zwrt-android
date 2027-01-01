@@ -669,12 +669,144 @@ $routersDesc
 """.trimIndent()
     }
 
+    fun normalizeModelsUrls(rawBaseUrl: String): List<String> {
+        val clean = rawBaseUrl.trim().trimEnd('/')
+            .removeSuffix("/chat/completions")
+            .removeSuffix("/models")
+            .trimEnd('/')
+        if (clean.isBlank()) return emptyList()
+        val urls = linkedSetOf<String>()
+        urls.add("$clean/models")
+        if (!clean.endsWith("/v1")) {
+            urls.add("$clean/v1/models")
+        }
+        val origin = clean.removeSuffix("/v1").trimEnd('/')
+        if (origin.isNotBlank()) {
+            urls.add("$origin/api/tags")
+        }
+        return urls.toList()
+    }
+
+    fun extractModelFamily(modelId: String): String {
+        val low = modelId.lowercase(Locale.US)
+        return when {
+            low.contains("deepseek") -> "DeepSeek"
+            low.contains("qwen") -> "Qwen"
+            low.contains("glm") -> "GLM"
+            low.contains("kimi") || low.contains("moonshot") -> "Kimi"
+            low.contains("claude") -> "Claude"
+            low.contains("gemini") -> "Gemini"
+            low.contains("gpt") || low.startsWith("o1") || low.startsWith("o3") || low.startsWith("o4") -> "GPT"
+            low.contains("minimax") -> "MiniMax"
+            low.contains("llama") -> "Llama"
+            else -> "其他"
+        }
+    }
+
+    suspend fun fetchAvailableModels(
+        rawBaseUrl: String,
+        apiKey: String
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        val candidates = normalizeModelsUrls(rawBaseUrl)
+        if (candidates.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("请先填写有效的接口 Base URL"))
+        }
+        var lastError = "未获取到模型列表"
+        for (urlStr in candidates) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 15_000
+                    setRequestProperty("Accept", "application/json")
+                    if (apiKey.isNotBlank()) {
+                        setRequestProperty("Authorization", "Bearer ${apiKey.trim()}")
+                    }
+                }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
+                val txt = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                if (code !in 200..299) {
+                    val errMsg = runCatching {
+                        JSONObject(txt).optJSONObject("error")?.optString("message").orEmpty()
+                    }.getOrDefault("")
+                    lastError = errMsg.ifBlank { "HTTP $code ($urlStr)" }
+                    continue
+                }
+                val parsed = parseModelListResponse(txt)
+                if (parsed.isNotEmpty()) {
+                    return@withContext Result.success(parsed)
+                }
+                lastError = "接口返回成功但模型列表为空"
+            } catch (e: Exception) {
+                lastError = e.message ?: e.javaClass.simpleName
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+        }
+        Result.failure(IllegalStateException(lastError))
+    }
+
+    internal fun parseModelListResponse(rawJson: String): List<String> {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val out = LinkedHashSet<String>()
+        if (trimmed.startsWith("[")) {
+            val arr = JSONArray(trimmed)
+            for (i in 0 until arr.length()) {
+                val item = arr.opt(i)
+                when (item) {
+                    is String -> if (item.isNotBlank()) out.add(item.trim())
+                    is JSONObject -> {
+                        val id = item.optString("id").ifBlank { item.optString("name") }.trim()
+                        if (id.isNotBlank()) out.add(id)
+                    }
+                }
+            }
+            return out.toList()
+        }
+        val obj = JSONObject(trimmed)
+        val dataArr = obj.optJSONArray("data")
+        if (dataArr != null) {
+            for (i in 0 until dataArr.length()) {
+                val item = dataArr.opt(i)
+                when (item) {
+                    is String -> if (item.isNotBlank()) out.add(item.trim())
+                    is JSONObject -> {
+                        val id = item.optString("id").ifBlank { item.optString("name") }.trim()
+                        if (id.isNotBlank()) out.add(id)
+                    }
+                }
+            }
+        }
+        val modelsArr = obj.optJSONArray("models")
+        if (modelsArr != null) {
+            for (i in 0 until modelsArr.length()) {
+                val item = modelsArr.opt(i)
+                when (item) {
+                    is String -> if (item.isNotBlank()) out.add(item.trim())
+                    is JSONObject -> {
+                        val id = item.optString("id")
+                            .ifBlank { item.optString("name") }
+                            .ifBlank { item.optString("model") }
+                            .trim()
+                        if (id.isNotBlank()) out.add(id)
+                    }
+                }
+            }
+        }
+        return out.toList()
+    }
+
     suspend fun callOpenAiCompatibleChat(
         config: AiWindowConfig,
         messages: JSONArray
     ): String = withContext(Dispatchers.IO) {
-        val base = config.baseUrl.trim().trimEnd('/')
+        val base = config.effectiveBaseUrl().trim().trimEnd('/')
         val urlStr = if (base.endsWith("/chat/completions")) base else "$base/chat/completions"
+        val key = config.effectiveApiKey().trim()
+        val modelName = config.effectiveModel().trim()
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 10_000
@@ -682,13 +814,14 @@ $routersDesc
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
-            if (config.apiKey.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer ${config.apiKey.trim()}")
+            if (key.isNotBlank()) {
+                setRequestProperty("Authorization", "Bearer $key")
             }
         }
         try {
             val payload = JSONObject().apply {
-                put("model", config.model.trim())
+                put("model", modelName)
+                put("stream", false)
                 put("temperature", 0.2)
                 put("messages", messages)
             }

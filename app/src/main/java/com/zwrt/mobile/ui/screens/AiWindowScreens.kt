@@ -41,6 +41,7 @@ import com.zwrt.mobile.ui.theme.ZwrtCard
 import com.zwrt.mobile.ui.theme.ZwrtSwitchRow
 import com.zwrt.mobile.ui.theme.ZwrtTextField
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 private val QUICK_PROMPTS = listOf(
     "巡检全屋状态" to "巡检全部设备状态",
@@ -52,16 +53,24 @@ private val QUICK_PROMPTS = listOf(
     "禁区拦截测试" to "修改宽带 PPPoE 拨号"
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AiWindowSubScreen(vm: ZwrtViewModel) {
     val p = LocalZwrtPalette.current
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     var inputText by remember { mutableStateOf("") }
+    var showChannelSheet by remember { mutableStateOf(false) }
+    var sheetChannelId by remember { mutableStateOf("") }
+    var sheetRefreshing by remember { mutableStateOf(false) }
+    var sheetError by remember { mutableStateOf<String?>(null) }
 
     val cfg = vm.aiWindowConfig
-    val preset = remember(cfg.providerId) { AiAssistantEngine.presetById(cfg.providerId) }
+    val activeCh = cfg.activeChannel()
+    val preset = remember(cfg.effectiveProviderId()) { AiAssistantEngine.presetById(cfg.effectiveProviderId()) }
+    val channelTitle = cfg.effectiveChannelName().ifBlank { preset.name }
     val modeLabel = if (cfg.hasRemoteModelReady()) {
-        "${preset.name} · ${cfg.model}"
+        "$channelTitle · ${cfg.effectiveModel()}"
     } else {
         "本地快捷指令 · 免密钥"
     }
@@ -95,7 +104,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
             .imePadding()
             .navigationBarsPadding()
     ) {
-        // Clean Top Bar
+        // Clean Top Bar with 1-tap Channel/Model Switcher
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -127,7 +136,21 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                         )
                     }
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            if (cfg.channels.isNotEmpty()) {
+                                sheetChannelId = activeCh?.id ?: cfg.channels.first().id
+                                sheetError = null
+                                showChannelSheet = true
+                            } else {
+                                vm.openSub(SubRoute.AiWindowSettings)
+                            }
+                        }
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
                     Text(
                         text = "AI 窗口",
                         color = p.text,
@@ -135,13 +158,25 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
-                    Text(
-                        text = modeLabel,
-                        color = p.sub,
-                        fontSize = 11.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = modeLabel,
+                            color = if (cfg.hasRemoteModelReady()) p.brand else p.sub,
+                            fontSize = 11.5.sp,
+                            fontWeight = if (cfg.hasRemoteModelReady()) FontWeight.Medium else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "切换渠道模型",
+                            tint = p.sub,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
             }
 
@@ -260,7 +295,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "直接复用手机局域网直连及内置 ZeroTier 加密通道，无需在路由器部署额外模型服务。所有配置修改均须经确认卡点击后下发，异地通道自动拦截局域网断联风险操作。",
+                                text = "直接复用手机局域网直连及内置 ZeroTier 加密通道，无需在路由器部署额外模型服务。支持配置多个模型渠道并自动拉取模型列表，所有写操作均须点击确认卡后下发。",
                                 color = p.sub,
                                 fontSize = 12.5.sp,
                                 lineHeight = 18.sp
@@ -277,7 +312,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "填入 DeepSeek / 通义千问 / Gemini / Ollama 密钥",
+                                        text = "添加模型渠道并自动获取可用模型列表",
                                         color = p.brand,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -414,6 +449,157 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                         )
                     }
                 }
+            }
+        }
+    }
+
+    // 1-Tap Multi-Channel & Model Switcher Bottom Sheet
+    if (showChannelSheet) {
+        val currentSheetCh = cfg.channels.firstOrNull { it.id == sheetChannelId } ?: cfg.channels.firstOrNull()
+        ModalBottomSheet(
+            onDismissRequest = { showChannelSheet = false },
+            containerColor = p.card
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("切换模型渠道", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (currentSheetCh != null) {
+                            TextButton(
+                                enabled = !sheetRefreshing,
+                                onClick = {
+                                    sheetRefreshing = true
+                                    sheetError = null
+                                    scope.launch {
+                                        val res = AiAssistantEngine.fetchAvailableModels(
+                                            currentSheetCh.baseUrl,
+                                            currentSheetCh.apiKey
+                                        )
+                                        res.onSuccess { list ->
+                                            val updated = currentSheetCh.copy(
+                                                cachedModels = list,
+                                                model = currentSheetCh.model.ifBlank { list.firstOrNull().orEmpty() }
+                                            )
+                                            vm.upsertAiChannel(updated, activate = (currentSheetCh.id == cfg.activeChannelId))
+                                            vm.showToast("已刷新 ${list.size} 个模型")
+                                        }.onFailure { err ->
+                                            sheetError = err.message ?: "刷新模型失败"
+                                        }
+                                        sheetRefreshing = false
+                                    }
+                                }
+                            ) {
+                                Text(if (sheetRefreshing) "拉取中..." else "刷新模型", fontSize = 12.5.sp)
+                            }
+                        }
+                        TextButton(onClick = {
+                            showChannelSheet = false
+                            vm.openSub(SubRoute.AiWindowSettings)
+                        }) {
+                            Text("管理渠道", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+
+                // Multi-Channel Selector Chips
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    cfg.channels.forEach { ch ->
+                        val selected = ch.id == currentSheetCh?.id
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = if (selected) p.brand else p.bg,
+                            border = BorderStroke(1.dp, if (selected) p.brand else p.border),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable {
+                                    sheetChannelId = ch.id
+                                    sheetError = null
+                                }
+                        ) {
+                            Text(
+                                text = ch.name,
+                                color = if (selected) Color.White else p.text,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+                }
+
+                sheetError?.let { err ->
+                    Text(err, color = p.err, fontSize = 12.sp)
+                }
+
+                if (currentSheetCh != null) {
+                    val modelsList = currentSheetCh.cachedModels.ifEmpty {
+                        if (currentSheetCh.model.isNotBlank()) listOf(currentSheetCh.model) else emptyList()
+                    }
+                    if (modelsList.isEmpty()) {
+                        Text(
+                            text = "该渠道尚未拉取模型列表，点击右上角「刷新模型」自动获取。",
+                            color = p.sub,
+                            fontSize = 12.5.sp,
+                            modifier = Modifier.padding(vertical = 12.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            modelsList.forEach { mid ->
+                                val isActiveModel = currentSheetCh.id == cfg.activeChannelId && currentSheetCh.model == mid
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (isActiveModel) p.cardAlt else Color.Transparent)
+                                        .clickable {
+                                            vm.selectAiChannelAndModel(currentSheetCh.id, mid)
+                                            showChannelSheet = false
+                                            vm.showToast("已切换至 ${currentSheetCh.name} · $mid")
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 11.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = mid,
+                                        color = if (isActiveModel) p.brand else p.text,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (isActiveModel) FontWeight.SemiBold else FontWeight.Normal,
+                                        fontFamily = FontFamily.Monospace,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    if (isActiveModel) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = p.brand, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }
@@ -701,27 +887,89 @@ private fun AiMessageBubble(
 fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
     val p = LocalZwrtPalette.current
     val scope = rememberCoroutineScope()
+    val cfg = vm.aiWindowConfig
 
-    var showEntry by remember(vm.aiWindowConfig) { mutableStateOf(vm.aiWindowConfig.showEntryButton) }
-    var providerId by remember(vm.aiWindowConfig) { mutableStateOf(vm.aiWindowConfig.providerId) }
-    var baseUrl by remember(vm.aiWindowConfig) { mutableStateOf(vm.aiWindowConfig.baseUrl) }
-    var model by remember(vm.aiWindowConfig) { mutableStateOf(vm.aiWindowConfig.model) }
-    var apiKey by remember(vm.aiWindowConfig) { mutableStateOf(vm.aiWindowConfig.apiKey) }
+    // Subview stack inside settings: "list" -> "edit" -> "pick_template" | "pick_model"
+    var page by remember { mutableStateOf("list") }
+    var editId by remember { mutableStateOf("") }
+    var editName by remember { mutableStateOf("") }
+    var editProviderId by remember { mutableStateOf("custom") }
+    var editBaseUrl by remember { mutableStateOf("") }
+    var editApiKey by remember { mutableStateOf("") }
+    var editModel by remember { mutableStateOf("") }
+    var editCachedModels by remember { mutableStateOf<List<String>>(emptyList()) }
     var showKey by remember { mutableStateOf(false) }
-    var pickingProvider by remember { mutableStateOf(false) }
+
+    var fetchingModels by remember { mutableStateOf(false) }
+    var fetchFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
-    BackHandler(enabled = pickingProvider) {
-        pickingProvider = false
+    var modelSearch by remember { mutableStateOf("") }
+    var modelFamilyFilter by remember { mutableStateOf("全部") }
+    var showManualModelInput by remember { mutableStateOf(false) }
+    var manualModelDraft by remember { mutableStateOf("") }
+
+    fun openEditor(existing: AiChannelProfile?) {
+        if (existing != null) {
+            editId = existing.id
+            editName = existing.name
+            editProviderId = existing.providerId
+            editBaseUrl = existing.baseUrl
+            editApiKey = existing.apiKey
+            editModel = existing.model
+            editCachedModels = existing.cachedModels
+        } else {
+            editId = UUID.randomUUID().toString()
+            editName = "自定义渠道"
+            editProviderId = "custom"
+            editBaseUrl = ""
+            editApiKey = ""
+            editModel = ""
+            editCachedModels = emptyList()
+        }
+        showKey = false
+        fetchFeedback = null
+        testResult = null
+        page = "edit"
     }
 
-    if (pickingProvider) {
+    fun triggerAutoFetchModels(openPickerOnSuccess: Boolean = false) {
+        if (fetchingModels) return
+        fetchingModels = true
+        fetchFeedback = null
+        scope.launch {
+            val res = AiAssistantEngine.fetchAvailableModels(editBaseUrl, editApiKey)
+            res.onSuccess { list ->
+                editCachedModels = list
+                if (editModel.isBlank() || editModel !in list) {
+                    editModel = list.firstOrNull().orEmpty()
+                }
+                fetchFeedback = true to "已自动获取 ${list.size} 个模型"
+                if (openPickerOnSuccess) {
+                    modelSearch = ""
+                    modelFamilyFilter = "全部"
+                    showManualModelInput = false
+                    page = "pick_model"
+                }
+            }.onFailure { err ->
+                fetchFeedback = false to "拉取模型失败：${err.message ?: "请检查接口地址及密钥"}"
+            }
+            fetchingModels = false
+        }
+    }
+
+    BackHandler(enabled = page != "list") {
+        page = when (page) {
+            "pick_template", "pick_model" -> "edit"
+            else -> "list"
+        }
+    }
+
+    // Subview 1: Dedicated Template Picker
+    if (page == "pick_template") {
         Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
-            SubPageTopBar(
-                title = "选择模型服务商",
-                onBack = { pickingProvider = false }
-            )
+            SubPageTopBar(title = "选择渠道预设模板", onBack = { page = "edit" })
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -737,16 +985,18 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                     Column {
                         AiAssistantEngine.PROVIDER_PRESETS.forEachIndexed { idx, preset ->
                             if (idx > 0) HorizontalDivider(color = p.border, thickness = 0.8.dp)
-                            val active = providerId == preset.id
+                            val active = editProviderId == preset.id
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable {
-                                        providerId = preset.id
-                                        baseUrl = preset.baseUrl
-                                        model = preset.defaultModel
+                                        editProviderId = preset.id
+                                        editName = preset.name
+                                        editBaseUrl = preset.baseUrl
+                                        if (editModel.isBlank()) editModel = preset.defaultModel
+                                        fetchFeedback = null
                                         testResult = null
-                                        pickingProvider = false
+                                        page = "edit"
                                     }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -762,11 +1012,7 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
-                                    Text(
-                                        text = preset.desc,
-                                        color = p.sub,
-                                        fontSize = 12.sp
-                                    )
+                                    Text(preset.desc, color = p.sub, fontSize = 12.sp)
                                 }
                                 if (active) {
                                     Icon(Icons.Rounded.Check, contentDescription = null, tint = p.brand, modifier = Modifier.size(19.dp))
@@ -780,8 +1026,437 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
         return
     }
 
-    val currentPreset = AiAssistantEngine.presetById(providerId)
+    // Subview 2: Dedicated Auto-Fetched Model Picker (Search + Vendor Group + 1-Tap Select)
+    if (page == "pick_model") {
+        val families = remember(editCachedModels) {
+            listOf("全部") + editCachedModels.map { AiAssistantEngine.extractModelFamily(it) }.distinct()
+        }
+        val filteredModels = remember(editCachedModels, modelSearch, modelFamilyFilter) {
+            editCachedModels.filter { mid ->
+                val famOk = modelFamilyFilter == "全部" || AiAssistantEngine.extractModelFamily(mid) == modelFamilyFilter
+                val qOk = modelSearch.isBlank() || mid.contains(modelSearch.trim(), ignoreCase = true)
+                famOk && qOk
+            }
+        }
 
+        Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
+            SubPageTopBar(
+                title = "选择模型 (${editCachedModels.size})",
+                onBack = { page = "edit" },
+                saveText = if (fetchingModels) "拉取中" else "重新获取",
+                saving = fetchingModels,
+                onSave = { triggerAutoFetchModels(openPickerOnSuccess = false) }
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = modelSearch,
+                    onValueChange = { modelSearch = it },
+                    placeholder = { Text("搜索模型名称，如 DeepSeek / Qwen / GLM", color = p.sub, fontSize = 13.sp) },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp)) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = p.brand,
+                        unfocusedBorderColor = p.border,
+                        focusedContainerColor = p.card,
+                        unfocusedContainerColor = p.card,
+                        focusedTextColor = p.text,
+                        unfocusedTextColor = p.text
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                if (families.size > 2) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        families.forEach { fam ->
+                            val selected = modelFamilyFilter == fam
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (selected) p.brand else p.card,
+                                border = BorderStroke(1.dp, if (selected) p.brand else p.border),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { modelFamilyFilter = fam }
+                            ) {
+                                Text(
+                                    text = fam,
+                                    color = if (selected) Color.White else p.text,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                fetchFeedback?.let { (ok, msg) ->
+                    if (!ok) Text(msg, color = p.err, fontSize = 12.sp)
+                }
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (filteredModels.isEmpty()) {
+                        item {
+                            ZwrtCard {
+                                Text(
+                                    text = if (editCachedModels.isEmpty()) "尚未获取到模型，请点击右上角「重新获取」" else "没有匹配当前筛选的模型",
+                                    color = p.sub,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    } else {
+                        items(filteredModels, key = { it }) { mid ->
+                            val selected = editModel == mid
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = p.card,
+                                border = BorderStroke(1.dp, if (selected) p.brand else p.border),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .clickable {
+                                        editModel = mid
+                                        testResult = null
+                                        page = "edit"
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = mid,
+                                        color = if (selected) p.brand else p.text,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                    )
+                                    if (selected) {
+                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = p.brand, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        if (!showManualModelInput) {
+                            TextButton(
+                                onClick = {
+                                    manualModelDraft = editModel
+                                    showManualModelInput = true
+                                }
+                            ) {
+                                Text("接口未开放 /models？手动输入模型名称", color = p.sub, fontSize = 12.sp)
+                            }
+                        } else {
+                            ZwrtCard {
+                                ZwrtTextField(
+                                    label = "手动模型 ID（备用）",
+                                    value = manualModelDraft,
+                                    onValueChange = { manualModelDraft = it },
+                                    placeholder = "例如 deepseek-chat"
+                                )
+                                Button(
+                                    onClick = {
+                                        if (manualModelDraft.isNotBlank()) {
+                                            editModel = manualModelDraft.trim()
+                                            editCachedModels = (listOf(editModel) + editCachedModels).distinct()
+                                            page = "edit"
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = p.brand)
+                                ) {
+                                    Text("使用该模型", color = Color.White, fontSize = 13.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // Subview 3: Dedicated Add / Edit Channel Form
+    if (page == "edit") {
+        val tpl = AiAssistantEngine.presetById(editProviderId)
+        Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
+            SubPageTopBar(
+                title = if (cfg.channels.any { it.id == editId }) "编辑模型渠道" else "新增模型渠道",
+                onBack = { page = "list" }
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                ZwrtCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { page = "pick_template" }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("预设模板", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                            Text("可快速填充主流服务商或选用自定义中转", color = p.sub, fontSize = 11.5.sp)
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(tpl.name, color = p.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    HorizontalDivider(color = p.border, thickness = 0.8.dp)
+
+                    ZwrtTextField(
+                        label = "渠道名称",
+                        value = editName,
+                        onValueChange = { editName = it },
+                        placeholder = "例如 自建中转 / DeepSeek"
+                    )
+
+                    ZwrtTextField(
+                        label = "接口 Base URL",
+                        value = editBaseUrl,
+                        onValueChange = { editBaseUrl = it; fetchFeedback = null; testResult = null },
+                        placeholder = "https://api.openai.com/v1"
+                    )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = if (editProviderId == "ollama") "API Key（局域网 Ollama 可留空）" else "API Key（仅保存在本机）",
+                            color = p.sub,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        OutlinedTextField(
+                            value = editApiKey,
+                            onValueChange = { editApiKey = it; fetchFeedback = null; testResult = null },
+                            singleLine = true,
+                            placeholder = { Text("sk-...", color = p.sub, fontSize = 13.sp) },
+                            visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                            trailingIcon = {
+                                IconButton(onClick = { showKey = !showKey }) {
+                                    Icon(
+                                        imageVector = if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = "显示密钥",
+                                        tint = p.sub
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = p.brand,
+                                unfocusedBorderColor = p.border,
+                                focusedTextColor = p.text,
+                                unfocusedTextColor = p.text
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+
+                // Auto-Fetch Models & Visual Model Picker Card
+                ZwrtCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("模型选择", color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("自动拉取接口全部可用模型，无需手填", color = p.sub, fontSize = 11.5.sp)
+                        }
+                        OutlinedButton(
+                            enabled = !fetchingModels,
+                            onClick = { triggerAutoFetchModels(openPickerOnSuccess = false) },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (fetchingModels) "获取中..." else "自动获取模型",
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = p.brand
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = p.border, thickness = 0.8.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(p.bg)
+                            .clickable {
+                                if (editCachedModels.isEmpty() && editBaseUrl.isNotBlank()) {
+                                    triggerAutoFetchModels(openPickerOnSuccess = true)
+                                } else {
+                                    modelSearch = ""
+                                    modelFamilyFilter = "全部"
+                                    showManualModelInput = false
+                                    page = "pick_model"
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("当前选用模型", color = p.sub, fontSize = 11.sp)
+                            Text(
+                                text = editModel.ifBlank { "点击自动获取并选择模型" },
+                                color = if (editModel.isBlank()) p.sub else p.text,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = if (editModel.isBlank()) FontFamily.Default else FontFamily.Monospace,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 2.dp)
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (editCachedModels.isNotEmpty()) {
+                                Text("共 ${editCachedModels.size} 个", color = p.brand, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    fetchFeedback?.let { (ok, msg) ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (ok) p.okBg else p.errBg,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                color = if (ok) p.ok else p.err,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    testResult?.let { (ok, msg) ->
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (ok) p.okBg else p.errBg,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = msg,
+                                color = if (ok) p.ok else p.err,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            enabled = !testing,
+                            onClick = {
+                                testing = true
+                                testResult = null
+                                val draftCh = AiChannelProfile(
+                                    id = editId,
+                                    name = editName.trim().ifBlank { tpl.name },
+                                    providerId = editProviderId,
+                                    baseUrl = editBaseUrl.trim().trimEnd('/'),
+                                    apiKey = editApiKey.trim(),
+                                    model = editModel.trim(),
+                                    cachedModels = editCachedModels
+                                )
+                                val draftCfg = AiWindowConfig(
+                                    showEntryButton = cfg.showEntryButton,
+                                    activeChannelId = draftCh.id,
+                                    channels = listOf(draftCh)
+                                )
+                                scope.launch {
+                                    testResult = AiAssistantEngine.testModelConnection(draftCfg)
+                                    testing = false
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(if (testing) "测试中..." else "测试连通", fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = {
+                                val cleanUrl = editBaseUrl.trim().trimEnd('/')
+                                if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+                                    vm.showToast("请填写有效的 Base URL（http:// 或 https://）")
+                                    return@Button
+                                }
+                                if (editModel.isBlank()) {
+                                    vm.showToast("请先点击「自动获取模型」并选用一个模型")
+                                    return@Button
+                                }
+                                val saved = AiChannelProfile(
+                                    id = editId,
+                                    name = editName.trim().ifBlank { tpl.name },
+                                    providerId = editProviderId,
+                                    baseUrl = cleanUrl,
+                                    apiKey = editApiKey.trim(),
+                                    model = editModel.trim(),
+                                    cachedModels = (listOf(editModel.trim()) + editCachedModels).distinct()
+                                )
+                                vm.upsertAiChannel(saved, activate = true)
+                                vm.showToast("渠道「${saved.name}」已保存并设为当前使用")
+                                page = "list"
+                            },
+                            modifier = Modifier.weight(1.25f),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = p.brand)
+                        ) {
+                            Text("保存渠道", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    // Main Settings View: Entry Toggle + Multi-Channel List + Router Token Link
     Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
         SubPageTopBar(
             title = "AI 窗口设置",
@@ -799,146 +1474,122 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                 ZwrtSwitchRow(
                     title = "顶栏显示 AI 窗口入口",
                     subtitle = "关闭后可隐藏主页顶栏按钮，仍可在工具箱打开",
-                    checked = showEntry,
+                    checked = cfg.showEntryButton,
                     onCheckedChange = { want ->
-                        showEntry = want
-                        vm.saveAiWindowConfig(
-                            AiWindowConfig(
-                                showEntryButton = want,
-                                providerId = providerId,
-                                baseUrl = baseUrl,
-                                model = model,
-                                apiKey = apiKey
-                            )
-                        )
+                        vm.saveAiWindowConfig(cfg.copy(showEntryButton = want))
                     }
                 )
             }
 
+            // Multi-Channel Management Section
             ZwrtCard {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { pickingProvider = true }
-                        .padding(vertical = 4.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Text("模型服务商", color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                        Text("兼容任意 OpenAI /chat/completions 接口", color = p.sub, fontSize = 11.5.sp)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(currentPreset.name, color = p.brand, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
-                    }
-                }
-
-                HorizontalDivider(color = p.border, thickness = 0.8.dp)
-
-                ZwrtTextField(
-                    label = "接口 Base URL",
-                    value = baseUrl,
-                    onValueChange = { baseUrl = it; testResult = null },
-                    placeholder = "https://api.deepseek.com/v1"
-                )
-
-                ZwrtTextField(
-                    label = "模型名称",
-                    value = model,
-                    onValueChange = { model = it; testResult = null },
-                    placeholder = "deepseek-chat"
-                )
-
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = if (providerId == "ollama") "API Key（局域网 Ollama 可留空）" else "API Key（仅保存在本机）",
-                        color = p.sub,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                    OutlinedTextField(
-                        value = apiKey,
-                        onValueChange = { apiKey = it; testResult = null },
-                        singleLine = true,
-                        placeholder = { Text("sk-...", color = p.sub, fontSize = 13.sp) },
-                        visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showKey = !showKey }) {
-                                Icon(
-                                    imageVector = if (showKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "显示密钥",
-                                    tint = p.sub
-                                )
-                            }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = p.brand,
-                            unfocusedBorderColor = p.border,
-                            focusedTextColor = p.text,
-                            unfocusedTextColor = p.text
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-
-                testResult?.let { (ok, msg) ->
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (ok) p.okBg else p.errBg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = msg,
-                            color = if (ok) p.ok else p.err,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedButton(
-                        enabled = !testing,
-                        onClick = {
-                            testing = true
-                            testResult = null
-                            val candidate = AiWindowConfig(showEntry, providerId, baseUrl, model, apiKey)
-                            scope.launch {
-                                testResult = AiAssistantEngine.testModelConnection(candidate)
-                                testing = false
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text(if (testing) "测试中..." else "测试连通", fontSize = 13.sp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("模型渠道管理 (${cfg.channels.size})", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Text("支持多渠道切换、自动获取模型列表，密钥仅存本机", color = p.sub, fontSize = 11.5.sp)
                     }
                     Button(
-                        onClick = {
-                            vm.saveAiWindowConfig(
-                                AiWindowConfig(
-                                    showEntryButton = showEntry,
-                                    providerId = providerId,
-                                    baseUrl = baseUrl,
-                                    model = model,
-                                    apiKey = apiKey
-                                )
-                            )
-                            vm.showToast("AI 窗口配置已保存")
-                            vm.closeSub()
-                        },
-                        modifier = Modifier.weight(1.2f),
+                        onClick = { openEditor(null) },
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.brand)
                     ) {
-                        Text("保存配置", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text("新增渠道", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                if (cfg.channels.isEmpty()) {
+                    HorizontalDivider(color = p.border, thickness = 0.8.dp)
+                    Text(
+                        text = "尚未添加模型渠道。当前使用免密钥本地快捷指令；点击「新增渠道」填入任意 OpenAI 兼容地址即可自动拉取模型列表。",
+                        color = p.sub,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp
+                    )
+                } else {
+                    cfg.channels.forEach { ch ->
+                        HorizontalDivider(color = p.border, thickness = 0.8.dp)
+                        val isActive = ch.id == cfg.activeChannelId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isActive) p.cardAlt else Color.Transparent)
+                                .clickable {
+                                    vm.selectAiChannelAndModel(ch.id)
+                                    vm.showToast("已切换至渠道「${ch.name}」")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = ch.name,
+                                        color = if (isActive) p.brand else p.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (isActive) {
+                                        Surface(shape = RoundedCornerShape(999.dp), color = p.okBg) {
+                                            Text(
+                                                text = "当前",
+                                                color = p.ok,
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                                Text(
+                                    text = "${ch.model.ifBlank { "未选模型" }} · 已缓存 ${ch.cachedModels.size} 个模型",
+                                    color = p.text,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = ch.baseUrl.removePrefix("https://").removePrefix("http://"),
+                                    color = p.sub,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                IconButton(
+                                    onClick = { openEditor(ch) },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑渠道", tint = p.sub, modifier = Modifier.size(17.dp))
+                                }
+                                IconButton(
+                                    onClick = {
+                                        vm.deleteAiChannel(ch.id)
+                                        vm.showToast("已删除渠道「${ch.name}」")
+                                    },
+                                    modifier = Modifier.size(34.dp)
+                                ) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除渠道", tint = p.err, modifier = Modifier.size(17.dp))
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -602,6 +602,35 @@ class ZwrtViewModel(app: Application) : AndroidViewModel(app) {
         aiWindowConfig = store.getAiWindowConfig()
     }
 
+    fun upsertAiChannel(channel: AiChannelProfile, activate: Boolean = true) {
+        val cur = aiWindowConfig
+        val nextList = cur.channels.toMutableList()
+        val idx = nextList.indexOfFirst { it.id == channel.id }
+        if (idx >= 0) nextList[idx] = channel else nextList.add(channel)
+        val nextActive = if (activate || cur.activeChannelId.isBlank()) channel.id else cur.activeChannelId
+        saveAiWindowConfig(cur.copy(activeChannelId = nextActive, channels = nextList))
+    }
+
+    fun deleteAiChannel(channelId: String) {
+        val cur = aiWindowConfig
+        val nextList = cur.channels.filterNot { it.id == channelId }
+        val nextActive = if (cur.activeChannelId == channelId) {
+            nextList.firstOrNull()?.id ?: ""
+        } else cur.activeChannelId
+        saveAiWindowConfig(cur.copy(activeChannelId = nextActive, channels = nextList))
+    }
+
+    fun selectAiChannelAndModel(channelId: String, modelId: String? = null) {
+        val cur = aiWindowConfig
+        val nextList = cur.channels.map { c ->
+            if (c.id == channelId && !modelId.isNullOrBlank()) {
+                val mergedModels = (listOf(modelId.trim()) + c.cachedModels).distinct()
+                c.copy(model = modelId.trim(), cachedModels = mergedModels)
+            } else c
+        }
+        saveAiWindowConfig(cur.copy(activeChannelId = channelId, channels = nextList))
+    }
+
     fun clearAiConversation() {
         aiMessages = emptyList()
     }
