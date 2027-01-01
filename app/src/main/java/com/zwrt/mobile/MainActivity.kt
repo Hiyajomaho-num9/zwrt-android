@@ -309,7 +309,7 @@ private fun PrimaryTopAppBar(vm: ZwrtViewModel, onOpenHealth: () -> Unit) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = "AI 窗口",
+                            contentDescription = "智能助手",
                             tint = p.brand,
                             modifier = Modifier.size(17.dp)
                         )

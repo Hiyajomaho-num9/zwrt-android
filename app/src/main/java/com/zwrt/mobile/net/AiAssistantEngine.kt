@@ -18,42 +18,42 @@ object AiAssistantEngine {
             name = "DeepSeek",
             baseUrl = "https://api.deepseek.com/v1",
             defaultModel = "deepseek-chat",
-            desc = "响应快，中文网络运维指令稳定"
+            desc = "已配好地址，填 Key 即用"
         ),
         AiProviderPreset(
             id = "qwen",
-            name = "通义千问 (百炼)",
+            name = "通义千问",
             baseUrl = "https://dashscope.aliyuncs.com/compatible-mode/v1",
             defaultModel = "qwen-plus",
-            desc = "国内直连低延迟，兼容 OpenAI 对话协议"
+            desc = "已配好地址，填 Key 即用"
         ),
         AiProviderPreset(
             id = "gemini",
             name = "Google Gemini",
             baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai",
             defaultModel = "gemini-2.5-flash",
-            desc = "长上下文稳定，原生兼容 OpenAI 端点"
+            desc = "已配好地址，填 Key 即用"
         ),
         AiProviderPreset(
             id = "siliconflow",
             name = "硅基流动",
             baseUrl = "https://api.siliconflow.cn/v1",
             defaultModel = "Qwen/Qwen2.5-72B-Instruct",
-            desc = "开源大模型聚合接口，高性价比"
+            desc = "已配好地址，填 Key 即用"
         ),
         AiProviderPreset(
             id = "ollama",
             name = "局域网 Ollama",
             baseUrl = "http://192.168.1.100:11434/v1",
             defaultModel = "qwen2.5:14b",
-            desc = "纯内网本地推理，免外部密钥"
+            desc = "局域网本地模型，免密钥"
         ),
         AiProviderPreset(
             id = "custom",
-            name = "自定义兼容接口",
+            name = "自定义接口",
             baseUrl = "https://api.openai.com/v1",
             defaultModel = "gpt-4o-mini",
-            desc = "任意标准 /v1/chat/completions 端点"
+            desc = "填中转或自建接口地址"
         )
     )
 
@@ -98,10 +98,10 @@ object AiAssistantEngine {
     }
 
     fun channelDisplayLabel(ch: ActiveChannel): String = when (ch) {
-        ActiveChannel.LAN -> "物理局域网"
-        ActiveChannel.ZEROTIER -> "ZeroTier 异地受控"
-        ActiveChannel.REMOTE -> "远程异地通道"
-        ActiveChannel.OFFLINE -> "离线/未探测"
+        ActiveChannel.LAN -> "局域网"
+        ActiveChannel.ZEROTIER -> "远程连接"
+        ActiveChannel.REMOTE -> "远程连接"
+        ActiveChannel.OFFLINE -> "离线"
     }
 
     /**
@@ -132,11 +132,11 @@ object AiAssistantEngine {
         if (isTier3) {
             return AiGuardBlockCard(
                 code = "ERR_AI_HARD_FORBIDDEN",
-                title = "全局安全禁区已拦截",
+                title = "安全保护已拦截",
                 routerTitle = target.title.ifBlank { "ZWRT 路由器" },
                 routerRegion = region,
                 channelLabel = chLabel,
-                reason = "宽带拨号、光纤 LOID、ZeroTier 组网、管理员密码、配置备份及 LuCI 代理属于物理封禁区，AI 窗口与路由器底层均永久禁止操作。",
+                reason = "宽带拨号、光猫参数及管理密码请在对应设置页手动修改。",
                 isZeroTierGuard = false
             )
         }
@@ -144,11 +144,11 @@ object AiAssistantEngine {
         if (isWrite && channel != ActiveChannel.LAN && path in TIER2_LAN_ONLY_PATHS) {
             return AiGuardBlockCard(
                 code = "ERR_ZT_CHANNEL_FORBIDDEN",
-                title = "ZeroTier 异地防失联拦截",
+                title = "远程连接已拦截",
                 routerTitle = target.title.ifBlank { "ZWRT 路由器" },
                 routerRegion = region,
                 channelLabel = chLabel,
-                reason = "当前处于异地通道，禁止经 AI 修改局域网网段、主无线射频、防火墙、Mesh 拓扑或整机重启，防止远端断联失控。请回到物理局域网直连后操作。",
+                reason = "当前为远程连接，修改局域网、主 Wi-Fi 或重启易导致断联，请回家连上 Wi-Fi 后操作。",
                 isZeroTierGuard = true
             )
         }
@@ -160,11 +160,11 @@ object AiAssistantEngine {
             if (enabled && ((dl in 1..9) || (ul in 1..9))) {
                 return AiGuardBlockCard(
                     code = "ERR_ZT_BW_FLOOR",
-                    title = "ZeroTier 异地带宽保底拦截",
+                    title = "远程带宽保护",
                     routerTitle = target.title.ifBlank { "ZWRT 路由器" },
                     routerRegion = region,
                     channelLabel = chLabel,
-                    reason = "异地通道下 SQM 带宽整形上下行不得低于 10 Mbps，避免把远程控制通道压死。",
+                    reason = "远程连接时限速不能低于 10 Mbps，以免断开控制连接。",
                     isZeroTierGuard = true
                 )
             }
@@ -254,7 +254,7 @@ object AiAssistantEngine {
             return AiChatMessage(
                 id = UUID.randomUUID().toString(),
                 isUser = false,
-                text = "该请求触及全局高危物理禁区，已被安全沙箱拦截。",
+                text = "该操作涉及底层关键配置，需在对应设置页手动修改。",
                 guardBlock = guard
             )
         }
@@ -274,14 +274,14 @@ object AiAssistantEngine {
                 return AiChatMessage(
                     id = UUID.randomUUID().toString(),
                     isUser = false,
-                    text = "检测到异地通道下尝试执行局域网现场级变更，已自动拦截以防止失联。",
+                    text = "当前为远程连接，已拦截可能导致断联的操作。",
                     guardBlock = guard
                 )
             }
             return AiChatMessage(
                 id = UUID.randomUUID().toString(),
                 isUser = false,
-                text = "当前处于物理局域网直连，已生成操作确认卡，核对无误后点击确认执行。",
+                text = "请核对以下操作，确认后立即执行。",
                 actionProposal = AiActionProposal(
                     routerId = target.id,
                     routerTitle = target.title.ifBlank { "ZWRT 路由器" },
@@ -304,7 +304,7 @@ object AiAssistantEngine {
             return AiChatMessage(
                 id = UUID.randomUUID().toString(),
                 isUser = false,
-                text = "已为「${target.title}」准备好独立访客热点切换指令，确认后立即下发（仅热切独立 VAP，不影响主 Wi-Fi）。",
+                text = "确认后将调整「${target.title}」访客网络。",
                 actionProposal = AiActionProposal(
                     routerId = target.id,
                     routerTitle = target.title.ifBlank { "ZWRT 路由器" },
@@ -326,7 +326,7 @@ object AiAssistantEngine {
             return AiChatMessage(
                 id = UUID.randomUUID().toString(),
                 isUser = false,
-                text = "已生成一键标记已知终端确认卡，确认后将清除当前所有新设备提醒。",
+                text = "确认后将把当前新接入终端全部标为已知。",
                 actionProposal = AiActionProposal(
                     routerId = target.id,
                     routerTitle = target.title.ifBlank { "ZWRT 路由器" },
@@ -356,7 +356,7 @@ object AiAssistantEngine {
             return AiChatMessage(
                 id = UUID.randomUUID().toString(),
                 isUser = false,
-                text = "已准备切换「${target.title}」智能流控策略为「$profLabel」，确认后生效。",
+                text = "确认后将「${target.title}」切换为$profLabel。",
                 actionProposal = AiActionProposal(
                     routerId = target.id,
                     routerTitle = target.title.ifBlank { "ZWRT 路由器" },
@@ -450,7 +450,7 @@ object AiAssistantEngine {
                 text = "已完成 ${targets.size} 台网关实时巡检，其中 $okCount 台在线响应正常。",
                 metricCard = AiMetricCard(
                     title = "网关实时巡检汇总",
-                    subtitle = "物理局域网及内置 ZeroTier 直连实时采集",
+                    subtitle = "实时状态",
                     rows = rows
                 )
             )
@@ -460,7 +460,7 @@ object AiAssistantEngine {
         return AiChatMessage(
             id = UUID.randomUUID().toString(),
             isUser = false,
-            text = "当前为「本地免密钥快捷指令模式」。你可以直接点击下方快捷指令（巡检全屋状态、查看在线终端、开启访客热点、新终端标为已知、切游戏优先），或点击右上角「设置」填入 DeepSeek / 通义千问 / Gemini / 本地 Ollama 密钥以启用自由自然语言对话。"
+            text = "先点击顶部添加 AI 模型即可自由对话，也可以直接点下方快捷指令。"
         )
     }
 
@@ -584,7 +584,7 @@ object AiAssistantEngine {
         return AiChatMessage(
             id = UUID.randomUUID().toString(),
             isUser = false,
-            text = cleanText.ifBlank { "已生成「${target.title}」操作确认卡，请核对目标网关与通道状态后点击确认执行。" },
+            text = cleanText.ifBlank { "请确认以下操作。" },
             actionProposal = AiActionProposal(
                 routerId = target.id,
                 routerTitle = target.title.ifBlank { "ZWRT 路由器" },
@@ -644,7 +644,7 @@ object AiAssistantEngine {
             "${c.name.ifBlank { c.hostname }}(mac=${c.mac},ip=${c.ip},new=${c.isNew},blocked=${c.blocked})"
         }
         return """
-你是 ZWRT 路由器管家内置 AI 助手，直接基于纯 REST 接口协助用户巡检与管控路由器，简洁专业，不使用表情符号。
+你是 ZWRT 智能助手，用简短直观的中文帮用户查看和管理路由器，不说废话，不使用表情符号。
 
 【已绑定路由器】
 $routersDesc
@@ -847,16 +847,16 @@ $routersDesc
 
     suspend fun testModelConnection(config: AiWindowConfig): Pair<Boolean, String> = withContext(Dispatchers.IO) {
         if (!config.hasRemoteModelReady()) {
-            return@withContext false to "请先填写有效的接口地址、模型名称与 API Key"
+            return@withContext false to "请先填好接口地址、Key 并选择模型"
         }
         val t0 = System.currentTimeMillis()
         try {
             val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", "回复OK"))
             callOpenAiCompatibleChat(config, msgs)
             val ms = System.currentTimeMillis() - t0
-            true to "模型连通正常 (${ms}ms)"
+            true to "连接成功 (${ms}ms)"
         } catch (e: Exception) {
-            false to "连通失败：${e.message ?: "请检查网络与密钥"}"
+            false to "连接失败：${e.message ?: "请检查地址或密钥"}"
         }
     }
 }

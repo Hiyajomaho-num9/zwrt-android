@@ -195,7 +195,7 @@ fun MultiDeviceHomeScreen(vm: ZwrtViewModel) {
                         Box(contentAlignment = Alignment.Center) {
                             Icon(
                                 imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "AI 窗口",
+                                contentDescription = "智能助手",
                                 tint = p.brand,
                                 modifier = Modifier.size(17.dp)
                             )
@@ -1035,8 +1035,8 @@ fun AiAccessPortSubScreen(vm: ZwrtViewModel) {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("应用内 AI 窗口设置", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("配置模型服务商、API Key 及顶栏入口按钮", color = p.sub, fontSize = 12.sp)
+                        Text("智能助手设置", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text("管理模型服务及顶栏快捷入口", color = p.sub, fontSize = 12.sp)
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
                 }

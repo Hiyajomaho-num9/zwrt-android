@@ -41,17 +41,23 @@ import com.zwrt.mobile.ui.theme.ZwrtCard
 import com.zwrt.mobile.ui.theme.ZwrtSwitchRow
 import com.zwrt.mobile.ui.theme.ZwrtTextField
 import kotlinx.coroutines.launch
+import java.net.URI
 import java.util.UUID
 
 private val QUICK_PROMPTS = listOf(
-    "巡检全屋状态" to "巡检全部设备状态",
+    "设备状态" to "巡检全部设备状态",
     "在线终端" to "查看在线终端",
-    "开启访客热点" to "开启访客热点",
-    "新终端标为已知" to "将新终端标为已知",
-    "切换游戏优先" to "切换智能流控为游戏优先",
-    "异地改网段测试" to "修改局域网网段",
-    "禁区拦截测试" to "修改宽带 PPPoE 拨号"
+    "开启访客网" to "开启访客热点",
+    "游戏优先" to "切换智能流控为游戏优先"
 )
+
+private fun deriveDefaultChannelName(providerId: String, baseUrl: String): String {
+    if (providerId != "custom") {
+        return AiAssistantEngine.presetById(providerId).name
+    }
+    val host = runCatching { URI(baseUrl.trim()).host }.getOrNull().orEmpty()
+    return if (host.isNotBlank()) host else "自定义服务"
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,7 +78,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
     val modeLabel = if (cfg.hasRemoteModelReady()) {
         "$channelTitle · ${cfg.effectiveModel()}"
     } else {
-        "本地快捷指令 · 免密钥"
+        "未添加模型 · 点此配置"
     }
 
     val activeChColor = when (vm.activeChannel) {
@@ -104,7 +110,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
             .imePadding()
             .navigationBarsPadding()
     ) {
-        // Clean Top Bar with 1-tap Channel/Model Switcher
+        // Minimal Top Bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -152,7 +158,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                         .padding(horizontal = 4.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = "AI 窗口",
+                        text = "智能助手",
                         color = p.text,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
@@ -172,7 +178,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                         )
                         Icon(
                             imageVector = Icons.Rounded.KeyboardArrowDown,
-                            contentDescription = "切换渠道模型",
+                            contentDescription = "切换模型",
                             tint = p.sub,
                             modifier = Modifier.size(14.dp)
                         )
@@ -213,7 +219,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.Tune,
-                            contentDescription = "AI 窗口设置",
+                            contentDescription = "助手设置",
                             tint = p.text,
                             modifier = Modifier.size(18.dp)
                         )
@@ -222,58 +228,13 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
             }
         }
 
-        // Live Channel & Multi-Router Context Strip
-        Surface(
-            color = p.card,
-            border = BorderStroke(1.dp, p.border),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 2.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "${vm.activeProfile.title} · 纳管 ${vm.profiles.size} 台",
-                    color = p.text,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(end = 8.dp)
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(activeChColor)
-                    )
-                    Text(
-                        text = activeChText,
-                        color = activeChColor,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-
-        // Conversation List
+        // Message Feed
         LazyColumn(
             state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (vm.aiMessages.isEmpty()) {
@@ -285,20 +246,38 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(16.dp),
+                            modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "你好，有什么可以帮你？",
+                                    color = p.text,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(activeChColor)
+                                    )
+                                    Text(activeChText, color = activeChColor, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
                             Text(
-                                text = "多设备智能指令窗口",
-                                color = p.text,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "直接复用手机局域网直连及内置 ZeroTier 加密通道，无需在路由器部署额外模型服务。支持配置多个模型渠道并自动拉取模型列表，所有写操作均须点击确认卡后下发。",
+                                text = "可查看 ${vm.activeProfile.title} 状态与在线终端，或快捷调整访客网络。",
                                 color = p.sub,
-                                fontSize = 12.5.sp,
-                                lineHeight = 18.sp
+                                fontSize = 13.sp,
+                                lineHeight = 19.sp
                             )
                             if (!cfg.hasRemoteModelReady()) {
                                 Row(
@@ -312,17 +291,16 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "添加模型渠道并自动获取可用模型列表",
+                                        text = "添加 AI 模型",
                                         color = p.brand,
-                                        fontSize = 12.5.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.weight(1f)
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     Icon(
                                         imageVector = Icons.Rounded.ChevronRight,
                                         contentDescription = null,
                                         tint = p.brand,
-                                        modifier = Modifier.size(16.dp)
+                                        modifier = Modifier.size(17.dp)
                                     )
                                 }
                             }
@@ -356,14 +334,14 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                                 strokeWidth = 2.dp,
                                 color = p.brand
                             )
-                            Text("正在分析并请求路由实时数据...", color = p.sub, fontSize = 12.5.sp)
+                            Text("正在处理...", color = p.sub, fontSize = 12.5.sp)
                         }
                     }
                 }
             }
         }
 
-        // Quick-Action Prompt Pills
+        // Clean Consumer Quick Chips
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -385,13 +363,13 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                         color = p.text,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 6.dp)
                     )
                 }
             }
         }
 
-        // Bottom Single-Line Command Input Bar
+        // Single-Line Input Bar
         Surface(
             color = p.card,
             border = BorderStroke(1.dp, p.border),
@@ -409,7 +387,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                     onValueChange = { inputText = it },
                     placeholder = {
                         Text(
-                            "输入指令，如：巡检全屋状态 / 开启访客热点",
+                            "输入指令，如：谁在连网、开访客网",
                             color = p.sub,
                             fontSize = 13.sp,
                             maxLines = 1,
@@ -443,7 +421,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
                             imageVector = Icons.Rounded.ArrowUpward,
-                            contentDescription = "发送指令",
+                            contentDescription = "发送",
                             tint = if (canSend) Color.White else p.sub,
                             modifier = Modifier.size(20.dp)
                         )
@@ -453,7 +431,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
         }
     }
 
-    // 1-Tap Multi-Channel & Model Switcher Bottom Sheet
+    // 1-Tap Channel / Model Switcher Bottom Sheet
     if (showChannelSheet) {
         val currentSheetCh = cfg.channels.firstOrNull { it.id == sheetChannelId } ?: cfg.channels.firstOrNull()
         ModalBottomSheet(
@@ -472,7 +450,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("切换模型渠道", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("切换模型", color = p.text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         if (currentSheetCh != null) {
                             TextButton(
@@ -493,25 +471,24 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                                             vm.upsertAiChannel(updated, activate = (currentSheetCh.id == cfg.activeChannelId))
                                             vm.showToast("已刷新 ${list.size} 个模型")
                                         }.onFailure { err ->
-                                            sheetError = err.message ?: "刷新模型失败"
+                                            sheetError = err.message ?: "刷新失败"
                                         }
                                         sheetRefreshing = false
                                     }
                                 }
                             ) {
-                                Text(if (sheetRefreshing) "拉取中..." else "刷新模型", fontSize = 12.5.sp)
+                                Text(if (sheetRefreshing) "获取中..." else "刷新", fontSize = 12.5.sp)
                             }
                         }
                         TextButton(onClick = {
                             showChannelSheet = false
                             vm.openSub(SubRoute.AiWindowSettings)
                         }) {
-                            Text("管理渠道", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("管理", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
 
-                // Multi-Channel Selector Chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -552,10 +529,10 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                     }
                     if (modelsList.isEmpty()) {
                         Text(
-                            text = "该渠道尚未拉取模型列表，点击右上角「刷新模型」自动获取。",
+                            text = "暂无缓存模型，点击右上角「刷新」自动获取。",
                             color = p.sub,
                             fontSize = 12.5.sp,
-                            modifier = Modifier.padding(vertical = 12.dp)
+                            modifier = Modifier.padding(vertical = 10.dp)
                         )
                     } else {
                         Column(
@@ -575,7 +552,7 @@ fun AiWindowSubScreen(vm: ZwrtViewModel) {
                                         .clickable {
                                             vm.selectAiChannelAndModel(currentSheetCh.id, mid)
                                             showChannelSheet = false
-                                            vm.showToast("已切换至 ${currentSheetCh.name} · $mid")
+                                            vm.showToast("已切换至 $mid")
                                         }
                                         .padding(horizontal = 12.dp, vertical = 11.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -655,7 +632,7 @@ private fun AiMessageBubble(
             }
         }
 
-        // 1. Read-Only Live Metrics Card
+        // 1. Live Metrics Card
         msg.metricCard?.let { card ->
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -668,9 +645,6 @@ private fun AiMessageBubble(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(card.title, color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    if (card.subtitle.isNotBlank()) {
-                        Text(card.subtitle, color = p.sub, fontSize = 11.5.sp)
-                    }
                     HorizontalDivider(color = p.border, thickness = 0.8.dp)
                     card.rows.forEach { row ->
                         val valColor = when (row.accent) {
@@ -706,7 +680,7 @@ private fun AiMessageBubble(
             }
         }
 
-        // 2. Write Operation Confirmation Card
+        // 2. Clean Consumer Confirmation Card (Zero raw API paths)
         msg.actionProposal?.let { prop ->
             val borderColor = when (prop.status) {
                 "done" -> p.ok
@@ -728,18 +702,13 @@ private fun AiMessageBubble(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = prop.title,
-                            color = p.text,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Text(prop.title, color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.Bold)
                         val statusTag = when (prop.status) {
                             "pending" -> "待确认"
                             "executing" -> "执行中"
                             "done" -> "已执行生效"
                             "cancelled" -> "已取消"
-                            else -> "执行未通过"
+                            else -> "未成功"
                         }
                         val statusBg = when (prop.status) {
                             "done" -> p.okBg
@@ -764,49 +733,20 @@ private fun AiMessageBubble(
                         }
                     }
 
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = p.bg,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("目标网关", color = p.sub, fontSize = 11.5.sp)
-                                Text("${prop.routerTitle} (${prop.routerRegion})", color = p.text, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("当前通道", color = p.sub, fontSize = 11.5.sp)
-                                Text(
-                                    text = prop.channelLabel,
-                                    color = if (prop.isLanChannel) p.ok else p.brand,
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("接口路径", color = p.sub, fontSize = 11.5.sp)
-                                Text(
-                                    text = "${prop.method} ${prop.path}",
-                                    color = p.sub,
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                        }
-                    }
-
-                    Text(prop.summary, color = p.text, fontSize = 12.5.sp, lineHeight = 18.sp)
-
-                    if (prop.resultDetail.isNotBlank()) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("${prop.routerTitle} · ${prop.routerRegion}", color = p.sub, fontSize = 12.sp)
                         Text(
-                            text = prop.resultDetail,
-                            color = if (prop.status == "done") p.ok else if (prop.status == "failed") p.err else p.sub,
+                            text = prop.channelLabel,
+                            color = if (prop.isLanChannel) p.ok else p.brand,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+
+                    Text(prop.summary, color = p.text, fontSize = 13.sp, lineHeight = 18.5.sp)
+
+                    if (prop.resultDetail.isNotBlank() && prop.status == "failed") {
+                        Text(prop.resultDetail, color = p.err, fontSize = 12.sp)
                     }
 
                     if (prop.status == "pending") {
@@ -835,7 +775,7 @@ private fun AiMessageBubble(
             }
         }
 
-        // 3. Channel / Tier-3 Hard-Block Guard Card
+        // 3. Clean Safety Block Card (No scary raw error codes)
         msg.guardBlock?.let { g ->
             val fg = if (g.isZeroTierGuard) p.warn else p.err
             val bg = if (g.isZeroTierGuard) p.warnBg else p.errBg
@@ -847,36 +787,10 @@ private fun AiMessageBubble(
             ) {
                 Column(
                     modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(g.title, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                        Text(
-                            text = g.code,
-                            color = fg,
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = p.card,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                        ) {
-                            Text("目标网关：${g.routerTitle} (${g.routerRegion})", color = p.text, fontSize = 12.sp)
-                            Text("当前通道：${g.channelLabel}", color = p.sub, fontSize = 11.5.sp)
-                        }
-                    }
-                    Text(g.reason, color = p.text, fontSize = 12.sp, lineHeight = 17.5.sp)
+                    Text(g.title, color = fg, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(g.reason, color = p.text, fontSize = 12.5.sp, lineHeight = 18.sp)
                 }
             }
         }
@@ -889,7 +803,7 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
     val scope = rememberCoroutineScope()
     val cfg = vm.aiWindowConfig
 
-    // Subview stack inside settings: "list" -> "edit" -> "pick_template" | "pick_model"
+    // Simple 2-step flow: "list" -> "pick_brand" (only for adding new) -> "edit" (-> optional "pick_model")
     var page by remember { mutableStateOf("list") }
     var editId by remember { mutableStateOf("") }
     var editName by remember { mutableStateOf("") }
@@ -899,42 +813,48 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
     var editModel by remember { mutableStateOf("") }
     var editCachedModels by remember { mutableStateOf<List<String>>(emptyList()) }
     var showKey by remember { mutableStateOf(false) }
+    var showAdvanced by remember { mutableStateOf(false) }
 
     var fetchingModels by remember { mutableStateOf(false) }
     var fetchFeedback by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var savingAuto by remember { mutableStateOf(false) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
     var modelSearch by remember { mutableStateOf("") }
     var modelFamilyFilter by remember { mutableStateOf("全部") }
-    var showManualModelInput by remember { mutableStateOf(false) }
-    var manualModelDraft by remember { mutableStateOf("") }
 
-    fun openEditor(existing: AiChannelProfile?) {
-        if (existing != null) {
-            editId = existing.id
-            editName = existing.name
-            editProviderId = existing.providerId
-            editBaseUrl = existing.baseUrl
-            editApiKey = existing.apiKey
-            editModel = existing.model
-            editCachedModels = existing.cachedModels
-        } else {
-            editId = UUID.randomUUID().toString()
-            editName = "自定义渠道"
-            editProviderId = "custom"
-            editBaseUrl = ""
-            editApiKey = ""
-            editModel = ""
-            editCachedModels = emptyList()
-        }
+    fun openNewWithPreset(preset: AiProviderPreset) {
+        editId = UUID.randomUUID().toString()
+        editProviderId = preset.id
+        editName = if (preset.id == "custom") "" else preset.name
+        editBaseUrl = if (preset.id == "custom") "" else preset.baseUrl
+        editApiKey = ""
+        editModel = if (preset.id == "custom") "" else preset.defaultModel
+        editCachedModels = if (preset.id == "custom") emptyList() else listOf(preset.defaultModel)
         showKey = false
+        showAdvanced = false
         fetchFeedback = null
         testResult = null
         page = "edit"
     }
 
-    fun triggerAutoFetchModels(openPickerOnSuccess: Boolean = false) {
+    fun openEditExisting(existing: AiChannelProfile) {
+        editId = existing.id
+        editProviderId = existing.providerId
+        editName = existing.name
+        editBaseUrl = existing.baseUrl
+        editApiKey = existing.apiKey
+        editModel = existing.model
+        editCachedModels = existing.cachedModels
+        showKey = false
+        showAdvanced = false
+        fetchFeedback = null
+        testResult = null
+        page = "edit"
+    }
+
+    fun triggerAutoFetchModels(openPickerIfMany: Boolean = false) {
         if (fetchingModels) return
         fetchingModels = true
         fetchFeedback = null
@@ -945,15 +865,14 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                 if (editModel.isBlank() || editModel !in list) {
                     editModel = list.firstOrNull().orEmpty()
                 }
-                fetchFeedback = true to "已自动获取 ${list.size} 个模型"
-                if (openPickerOnSuccess) {
+                fetchFeedback = true to "已获取 ${list.size} 个模型"
+                if (openPickerIfMany && list.size > 1) {
                     modelSearch = ""
                     modelFamilyFilter = "全部"
-                    showManualModelInput = false
                     page = "pick_model"
                 }
             }.onFailure { err ->
-                fetchFeedback = false to "拉取模型失败：${err.message ?: "请检查接口地址及密钥"}"
+                fetchFeedback = false to "获取失败：${err.message ?: "请检查地址或密钥"}"
             }
             fetchingModels = false
         }
@@ -961,15 +880,16 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
 
     BackHandler(enabled = page != "list") {
         page = when (page) {
-            "pick_template", "pick_model" -> "edit"
+            "pick_model" -> "edit"
+            "edit" -> "list"
             else -> "list"
         }
     }
 
-    // Subview 1: Dedicated Template Picker
-    if (page == "pick_template") {
+    // Subview A: 1-Tap Brand Selection
+    if (page == "pick_brand") {
         Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
-            SubPageTopBar(title = "选择渠道预设模板", onBack = { page = "edit" })
+            SubPageTopBar(title = "选择 AI 服务", onBack = { page = "list" })
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -985,38 +905,22 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                     Column {
                         AiAssistantEngine.PROVIDER_PRESETS.forEachIndexed { idx, preset ->
                             if (idx > 0) HorizontalDivider(color = p.border, thickness = 0.8.dp)
-                            val active = editProviderId == preset.id
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable {
-                                        editProviderId = preset.id
-                                        editName = preset.name
-                                        editBaseUrl = preset.baseUrl
-                                        if (editModel.isBlank()) editModel = preset.defaultModel
-                                        fetchFeedback = null
-                                        testResult = null
-                                        page = "edit"
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    .clickable { openNewWithPreset(preset) }
+                                    .padding(horizontal = 16.dp, vertical = 15.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(
                                     modifier = Modifier.weight(1f).padding(end = 10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Text(
-                                        text = preset.name,
-                                        color = if (active) p.brand else p.text,
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Text(preset.name, color = p.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                     Text(preset.desc, color = p.sub, fontSize = 12.sp)
                                 }
-                                if (active) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = p.brand, modifier = Modifier.size(19.dp))
-                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1026,7 +930,7 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
         return
     }
 
-    // Subview 2: Dedicated Auto-Fetched Model Picker (Search + Vendor Group + 1-Tap Select)
+    // Subview B: Clean Searchable Model Picker
     if (page == "pick_model") {
         val families = remember(editCachedModels) {
             listOf("全部") + editCachedModels.map { AiAssistantEngine.extractModelFamily(it) }.distinct()
@@ -1043,9 +947,9 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
             SubPageTopBar(
                 title = "选择模型 (${editCachedModels.size})",
                 onBack = { page = "edit" },
-                saveText = if (fetchingModels) "拉取中" else "重新获取",
+                saveText = if (fetchingModels) "获取中" else "刷新",
                 saving = fetchingModels,
-                onSave = { triggerAutoFetchModels(openPickerOnSuccess = false) }
+                onSave = { triggerAutoFetchModels(openPickerIfMany = false) }
             )
 
             Column(
@@ -1057,7 +961,7 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                 OutlinedTextField(
                     value = modelSearch,
                     onValueChange = { modelSearch = it },
-                    placeholder = { Text("搜索模型名称，如 DeepSeek / Qwen / GLM", color = p.sub, fontSize = 13.sp) },
+                    placeholder = { Text("搜索模型", color = p.sub, fontSize = 13.sp) },
                     singleLine = true,
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp)) },
                     shape = RoundedCornerShape(14.dp),
@@ -1101,95 +1005,42 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                     }
                 }
 
-                fetchFeedback?.let { (ok, msg) ->
-                    if (!ok) Text(msg, color = p.err, fontSize = 12.sp)
-                }
-
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (filteredModels.isEmpty()) {
-                        item {
-                            ZwrtCard {
-                                Text(
-                                    text = if (editCachedModels.isEmpty()) "尚未获取到模型，请点击右上角「重新获取」" else "没有匹配当前筛选的模型",
-                                    color = p.sub,
-                                    fontSize = 13.sp
-                                )
-                            }
-                        }
-                    } else {
-                        items(filteredModels, key = { it }) { mid ->
-                            val selected = editModel == mid
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = p.card,
-                                border = BorderStroke(1.dp, if (selected) p.brand else p.border),
+                    items(filteredModels, key = { it }) { mid ->
+                        val selected = editModel == mid
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = p.card,
+                            border = BorderStroke(1.dp, if (selected) p.brand else p.border),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    editModel = mid
+                                    testResult = null
+                                    page = "edit"
+                                }
+                        ) {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .clickable {
-                                        editModel = mid
-                                        testResult = null
-                                        page = "edit"
-                                    }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = mid,
-                                        color = if (selected) p.brand else p.text,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                        fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                                    )
-                                    if (selected) {
-                                        Icon(Icons.Rounded.Check, contentDescription = null, tint = p.brand, modifier = Modifier.size(18.dp))
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    item {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        if (!showManualModelInput) {
-                            TextButton(
-                                onClick = {
-                                    manualModelDraft = editModel
-                                    showManualModelInput = true
-                                }
-                            ) {
-                                Text("接口未开放 /models？手动输入模型名称", color = p.sub, fontSize = 12.sp)
-                            }
-                        } else {
-                            ZwrtCard {
-                                ZwrtTextField(
-                                    label = "手动模型 ID（备用）",
-                                    value = manualModelDraft,
-                                    onValueChange = { manualModelDraft = it },
-                                    placeholder = "例如 deepseek-chat"
+                                Text(
+                                    text = mid,
+                                    color = if (selected) p.brand else p.text,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    fontFamily = FontFamily.Monospace,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
                                 )
-                                Button(
-                                    onClick = {
-                                        if (manualModelDraft.isNotBlank()) {
-                                            editModel = manualModelDraft.trim()
-                                            editCachedModels = (listOf(editModel) + editCachedModels).distinct()
-                                            page = "edit"
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = p.brand)
-                                ) {
-                                    Text("使用该模型", color = Color.White, fontSize = 13.sp)
+                                if (selected) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = p.brand, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
@@ -1200,12 +1051,14 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
         return
     }
 
-    // Subview 3: Dedicated Add / Edit Channel Form
+    // Subview C: Streamlined Consumer Add / Edit Form
     if (page == "edit") {
         val tpl = AiAssistantEngine.presetById(editProviderId)
+        val isCustomOrLocal = editProviderId == "custom" || editProviderId == "ollama"
+
         Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
             SubPageTopBar(
-                title = if (cfg.channels.any { it.id == editId }) "编辑模型渠道" else "新增模型渠道",
+                title = editName.ifBlank { tpl.name },
                 onBack = { page = "list" }
             )
 
@@ -1217,44 +1070,18 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 ZwrtCard {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { page = "pick_template" }
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text("预设模板", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                            Text("可快速填充主流服务商或选用自定义中转", color = p.sub, fontSize = 11.5.sp)
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(tpl.name, color = p.brand, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
-                        }
+                    if (isCustomOrLocal) {
+                        ZwrtTextField(
+                            label = "接口地址",
+                            value = editBaseUrl,
+                            onValueChange = { editBaseUrl = it; fetchFeedback = null; testResult = null },
+                            placeholder = "https://.../v1"
+                        )
                     }
-
-                    HorizontalDivider(color = p.border, thickness = 0.8.dp)
-
-                    ZwrtTextField(
-                        label = "渠道名称",
-                        value = editName,
-                        onValueChange = { editName = it },
-                        placeholder = "例如 自建中转 / DeepSeek"
-                    )
-
-                    ZwrtTextField(
-                        label = "接口 Base URL",
-                        value = editBaseUrl,
-                        onValueChange = { editBaseUrl = it; fetchFeedback = null; testResult = null },
-                        placeholder = "https://api.openai.com/v1"
-                    )
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            text = if (editProviderId == "ollama") "API Key（局域网 Ollama 可留空）" else "API Key（仅保存在本机）",
+                            text = if (editProviderId == "ollama") "API Key（选填）" else "API Key",
                             color = p.sub,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium
@@ -1284,22 +1111,53 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                }
 
-                // Auto-Fetch Models & Visual Model Picker Card
-                ZwrtCard {
+                    // Model Row + 1-Tap Auto-Fetch
+                    HorizontalDivider(color = p.border, thickness = 0.8.dp)
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("模型选择", color = p.text, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                            Text("自动拉取接口全部可用模型，无需手填", color = p.sub, fontSize = 11.5.sp)
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable {
+                                    if (editCachedModels.size > 1) {
+                                        modelSearch = ""
+                                        modelFamilyFilter = "全部"
+                                        page = "pick_model"
+                                    } else {
+                                        triggerAutoFetchModels(openPickerIfMany = true)
+                                    }
+                                }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            Text("当前模型", color = p.sub, fontSize = 11.5.sp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = editModel.ifBlank { "点击右侧自动获取" },
+                                    color = if (editModel.isBlank()) p.sub else p.text,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = if (editModel.isBlank()) FontFamily.Default else FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (editCachedModels.size > 1) {
+                                    Text("(${editCachedModels.size})", color = p.brand, fontSize = 12.sp)
+                                }
+                            }
                         }
+
                         OutlinedButton(
                             enabled = !fetchingModels,
-                            onClick = { triggerAutoFetchModels(openPickerOnSuccess = false) },
+                            onClick = { triggerAutoFetchModels(openPickerIfMany = false) },
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
@@ -1312,76 +1170,87 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                         }
                     }
 
-                    HorizontalDivider(color = p.border, thickness = 0.8.dp)
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(p.bg)
-                            .clickable {
-                                if (editCachedModels.isEmpty() && editBaseUrl.isNotBlank()) {
-                                    triggerAutoFetchModels(openPickerOnSuccess = true)
-                                } else {
-                                    modelSearch = ""
-                                    modelFamilyFilter = "全部"
-                                    showManualModelInput = false
-                                    page = "pick_model"
+                    // Inline quick model pills when fetched, plus 1-tap "全部 N 个"
+                    if (editCachedModels.size > 1) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            editCachedModels.take(8).forEach { mid ->
+                                val picked = editModel == mid
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (picked) p.brand else p.bg,
+                                    border = BorderStroke(1.dp, if (picked) p.brand else p.border),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { editModel = mid; testResult = null }
+                                ) {
+                                    Text(
+                                        text = mid,
+                                        color = if (picked) Color.White else p.text,
+                                        fontSize = 11.5.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
                                 }
                             }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text("当前选用模型", color = p.sub, fontSize = 11.sp)
-                            Text(
-                                text = editModel.ifBlank { "点击自动获取并选择模型" },
-                                color = if (editModel.isBlank()) p.sub else p.text,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = if (editModel.isBlank()) FontFamily.Default else FontFamily.Monospace,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            if (editCachedModels.isNotEmpty()) {
-                                Text("共 ${editCachedModels.size} 个", color = p.brand, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            if (editCachedModels.size > 8) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = p.cardAlt,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            modelSearch = ""
+                                            modelFamilyFilter = "全部"
+                                            page = "pick_model"
+                                        }
+                                ) {
+                                    Text(
+                                        text = "全部 ${editCachedModels.size} 个 >",
+                                        color = p.brand,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
                             }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
                         }
                     }
 
                     fetchFeedback?.let { (ok, msg) ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (ok) p.okBg else p.errBg,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = msg,
-                                color = if (ok) p.ok else p.err,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
+                        Text(msg, color = if (ok) p.ok else p.err, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    }
+                    testResult?.let { (ok, msg) ->
+                        Text(msg, color = if (ok) p.ok else p.err, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                     }
 
-                    testResult?.let { (ok, msg) ->
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = if (ok) p.okBg else p.errBg,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = msg,
-                                color = if (ok) p.ok else p.err,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    // Collapsed optional rename / URL tweak
+                    Text(
+                        text = if (showAdvanced) "收起更多选项" else "自定义名称或地址",
+                        color = p.sub,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { showAdvanced = !showAdvanced }
+                            .padding(vertical = 2.dp)
+                    )
+                    if (showAdvanced) {
+                        ZwrtTextField(
+                            label = "显示名称",
+                            value = editName,
+                            onValueChange = { editName = it },
+                            placeholder = deriveDefaultChannelName(editProviderId, editBaseUrl)
+                        )
+                        if (!isCustomOrLocal) {
+                            ZwrtTextField(
+                                label = "接口地址",
+                                value = editBaseUrl,
+                                onValueChange = { editBaseUrl = it },
+                                placeholder = tpl.baseUrl
                             )
                         }
                     }
@@ -1391,15 +1260,16 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
-                            enabled = !testing,
+                            enabled = !testing && !savingAuto,
                             onClick = {
                                 testing = true
                                 testResult = null
+                                val cleanUrl = editBaseUrl.trim().trimEnd('/')
                                 val draftCh = AiChannelProfile(
                                     id = editId,
-                                    name = editName.trim().ifBlank { tpl.name },
+                                    name = editName.trim().ifBlank { deriveDefaultChannelName(editProviderId, cleanUrl) },
                                     providerId = editProviderId,
-                                    baseUrl = editBaseUrl.trim().trimEnd('/'),
+                                    baseUrl = cleanUrl,
                                     apiKey = editApiKey.trim(),
                                     model = editModel.trim(),
                                     cachedModels = editCachedModels
@@ -1417,22 +1287,50 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp)
                         ) {
-                            Text(if (testing) "测试中..." else "测试连通", fontSize = 13.sp)
+                            Text(if (testing) "测试中..." else "测试连接", fontSize = 13.sp)
                         }
                         Button(
+                            enabled = !savingAuto,
                             onClick = {
                                 val cleanUrl = editBaseUrl.trim().trimEnd('/')
                                 if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
-                                    vm.showToast("请填写有效的 Base URL（http:// 或 https://）")
+                                    vm.showToast("请填写接口地址")
                                     return@Button
                                 }
+                                if (editProviderId != "ollama" && editApiKey.isBlank()) {
+                                    vm.showToast("请填写 API Key")
+                                    return@Button
+                                }
+                                // Smart Save: if user didn't fetch models yet, fetch automatically in one click!
                                 if (editModel.isBlank()) {
-                                    vm.showToast("请先点击「自动获取模型」并选用一个模型")
+                                    savingAuto = true
+                                    scope.launch {
+                                        val res = AiAssistantEngine.fetchAvailableModels(cleanUrl, editApiKey)
+                                        res.onSuccess { list ->
+                                            val firstModel = list.first()
+                                            val saved = AiChannelProfile(
+                                                id = editId,
+                                                name = editName.trim().ifBlank { deriveDefaultChannelName(editProviderId, cleanUrl) },
+                                                providerId = editProviderId,
+                                                baseUrl = cleanUrl,
+                                                apiKey = editApiKey.trim(),
+                                                model = firstModel,
+                                                cachedModels = list
+                                            )
+                                            vm.upsertAiChannel(saved, activate = true)
+                                            vm.showToast("已保存并选用 $firstModel")
+                                            page = "list"
+                                        }.onFailure { err ->
+                                            fetchFeedback = false to "自动获取模型失败：${err.message ?: "请检查地址或密钥"}"
+                                        }
+                                        savingAuto = false
+                                    }
                                     return@Button
                                 }
+
                                 val saved = AiChannelProfile(
                                     id = editId,
-                                    name = editName.trim().ifBlank { tpl.name },
+                                    name = editName.trim().ifBlank { deriveDefaultChannelName(editProviderId, cleanUrl) },
                                     providerId = editProviderId,
                                     baseUrl = cleanUrl,
                                     apiKey = editApiKey.trim(),
@@ -1440,14 +1338,14 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                                     cachedModels = (listOf(editModel.trim()) + editCachedModels).distinct()
                                 )
                                 vm.upsertAiChannel(saved, activate = true)
-                                vm.showToast("渠道「${saved.name}」已保存并设为当前使用")
+                                vm.showToast("已启用 ${saved.name}")
                                 page = "list"
                             },
-                            modifier = Modifier.weight(1.25f),
+                            modifier = Modifier.weight(1.3f),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = p.brand)
                         ) {
-                            Text("保存渠道", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (savingAuto) "正在获取..." else "完成", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1456,10 +1354,10 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
         return
     }
 
-    // Main Settings View: Entry Toggle + Multi-Channel List + Router Token Link
+    // Main Settings View: Clean Service List + Entry Switch + External Token Link
     Column(modifier = Modifier.fillMaxSize().background(p.bg)) {
         SubPageTopBar(
-            title = "AI 窗口设置",
+            title = "助手设置",
             onBack = { vm.closeSub() }
         )
 
@@ -1471,45 +1369,50 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             ZwrtCard {
-                ZwrtSwitchRow(
-                    title = "顶栏显示 AI 窗口入口",
-                    subtitle = "关闭后可隐藏主页顶栏按钮，仍可在工具箱打开",
-                    checked = cfg.showEntryButton,
-                    onCheckedChange = { want ->
-                        vm.saveAiWindowConfig(cfg.copy(showEntryButton = want))
-                    }
-                )
-            }
-
-            // Multi-Channel Management Section
-            ZwrtCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("模型渠道管理 (${cfg.channels.size})", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Text("支持多渠道切换、自动获取模型列表，密钥仅存本机", color = p.sub, fontSize = 11.5.sp)
-                    }
+                    Text("已添加的 AI 服务", color = p.text, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                     Button(
-                        onClick = { openEditor(null) },
+                        onClick = { page = "pick_brand" },
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = p.brand)
                     ) {
-                        Text("新增渠道", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Text("添加", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
                 if (cfg.channels.isEmpty()) {
                     HorizontalDivider(color = p.border, thickness = 0.8.dp)
-                    Text(
-                        text = "尚未添加模型渠道。当前使用免密钥本地快捷指令；点击「新增渠道」填入任意 OpenAI 兼容地址即可自动拉取模型列表。",
-                        color = p.sub,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp
-                    )
+                    // 1-Tap Quick Start Brand Chips right on the empty screen!
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        AiAssistantEngine.PROVIDER_PRESETS.forEach { preset ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = p.bg,
+                                border = BorderStroke(1.dp, p.border),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable { openNewWithPreset(preset) }
+                            ) {
+                                Text(
+                                    text = preset.name,
+                                    color = p.text,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
                 } else {
                     cfg.channels.forEach { ch ->
                         HorizontalDivider(color = p.border, thickness = 0.8.dp)
@@ -1521,7 +1424,7 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                                 .background(if (isActive) p.cardAlt else Color.Transparent)
                                 .clickable {
                                     vm.selectAiChannelAndModel(ch.id)
-                                    vm.showToast("已切换至渠道「${ch.name}」")
+                                    vm.showToast("已切换至 ${ch.name}")
                                 }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1546,7 +1449,7 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                                     if (isActive) {
                                         Surface(shape = RoundedCornerShape(999.dp), color = p.okBg) {
                                             Text(
-                                                text = "当前",
+                                                text = "使用中",
                                                 color = p.ok,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -1556,17 +1459,10 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                                     }
                                 }
                                 Text(
-                                    text = "${ch.model.ifBlank { "未选模型" }} · 已缓存 ${ch.cachedModels.size} 个模型",
-                                    color = p.text,
+                                    text = ch.model.ifBlank { "未选模型" },
+                                    color = p.sub,
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = ch.baseUrl.removePrefix("https://").removePrefix("http://"),
-                                    color = p.sub,
-                                    fontSize = 11.sp,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -1574,19 +1470,19 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
 
                             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 IconButton(
-                                    onClick = { openEditor(ch) },
+                                    onClick = { openEditExisting(ch) },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑渠道", tint = p.sub, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Rounded.Edit, contentDescription = "编辑", tint = p.sub, modifier = Modifier.size(17.dp))
                                 }
                                 IconButton(
                                     onClick = {
                                         vm.deleteAiChannel(ch.id)
-                                        vm.showToast("已删除渠道「${ch.name}」")
+                                        vm.showToast("已删除 ${ch.name}")
                                     },
                                     modifier = Modifier.size(34.dp)
                                 ) {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除渠道", tint = p.err, modifier = Modifier.size(17.dp))
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "删除", tint = p.err, modifier = Modifier.size(17.dp))
                                 }
                             }
                         }
@@ -1594,26 +1490,28 @@ fun AiWindowSettingsSubScreen(vm: ZwrtViewModel) {
                 }
             }
 
-            // Link to Router-side external AI token settings
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = p.card,
-                border = BorderStroke(1.dp, p.border),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .clickable { vm.openSub(SubRoute.AiAccessPort) }
-            ) {
+            ZwrtCard {
+                ZwrtSwitchRow(
+                    title = "顶栏显示智能助手",
+                    subtitle = "关闭后仍可在工具箱打开",
+                    checked = cfg.showEntryButton,
+                    onCheckedChange = { want ->
+                        vm.saveAiWindowConfig(cfg.copy(showEntryButton = want))
+                    }
+                )
+                HorizontalDivider(color = p.border, thickness = 0.8.dp)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { vm.openSub(SubRoute.AiAccessPort) }
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("路由端 AI 访问口令牌", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                        Text("供电脑端 Agent 直连当前网关 /v1/* 接口", color = p.sub, fontSize = 12.sp)
+                        Text("路由端 AI 访问口", color = p.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("供电脑端 Agent 直连网关", color = p.sub, fontSize = 12.sp)
                     }
                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = p.sub, modifier = Modifier.size(18.dp))
                 }

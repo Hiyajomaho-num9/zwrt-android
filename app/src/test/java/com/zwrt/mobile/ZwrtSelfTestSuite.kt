@@ -521,7 +521,7 @@ class ZwrtSelfTestSuite {
 
 
     @Test
-    fun test08_aiWindowZeroKeyLocalInspectionAndGuestWifiConfirmationCard() {
+    fun test08_assistantZeroKeyLocalInspectionAndGuestWifiConfirmationCard() {
         val prof = RouterProfile(
             id = "rt_sz",
             title = "主卧主路由",
@@ -541,18 +541,18 @@ class ZwrtSelfTestSuite {
             }
         }
 
-        composeRule.onNodeWithText("AI 窗口").assertIsDisplayed()
-        composeRule.onNodeWithText("本地快捷指令 · 免密钥").assertIsDisplayed()
+        composeRule.onNodeWithText("智能助手").assertIsDisplayed()
+        composeRule.onNodeWithText("你好，有什么可以帮你？").assertIsDisplayed()
 
-        // 1. Live read-only inspection against mock router
-        composeRule.onNodeWithText("巡检全屋状态").performClick()
+        // 1. Live read-only inspection via clean consumer chip
+        composeRule.onNodeWithText("设备状态").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodesWithText("网关实时巡检汇总").fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("网关实时巡检汇总").assertIsDisplayed()
 
-        // 2. Write action must show confirmation card and NEVER execute before clicking confirm
-        composeRule.onNodeWithText("开启访客热点").performClick()
+        // 2. Write action must show confirmation card and NEVER execute before user confirms
+        composeRule.onNodeWithText("开启访客网").performClick()
         composeRule.waitUntil(timeoutMillis = 3000) {
             composeRule.onAllNodesWithText("确认执行").fetchSemanticsNodes().isNotEmpty()
         }
@@ -568,7 +568,7 @@ class ZwrtSelfTestSuite {
     }
 
     @Test
-    fun test09_aiWindowEnforcesZeroTierChannelBlockAndTier3HardBlock() {
+    fun test09_assistantEnforcesZeroTierChannelBlockAndTier3HardBlock() {
         val prof = RouterProfile(
             id = "rt_remote",
             title = "父母家路由",
@@ -591,22 +591,24 @@ class ZwrtSelfTestSuite {
         }
 
         // 1. Tier-2 LAN mutation under ZeroTier effective channel -> MUST hard block
-        composeRule.onNodeWithText("异地改网段测试").performClick()
+        vm.sendAiPrompt("修改局域网网段")
         composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithText("ERR_ZT_CHANNEL_FORBIDDEN").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("远程连接已拦截").fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals("ERR_ZT_CHANNEL_FORBIDDEN", vm.aiMessages.last().guardBlock?.code)
         assertEquals("ZeroTier blocked LAN mutation must NEVER send HTTP request", 0, lanPutHitCount.get())
         assertTrue(composeRule.onAllNodesWithText("确认执行").fetchSemanticsNodes().isEmpty())
 
         // 2. Tier-3 global hard-forbidden endpoint -> MUST hard block
-        composeRule.onNodeWithText("禁区拦截测试").performClick()
+        vm.sendAiPrompt("修改宽带 PPPoE 拨号")
         composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithText("ERR_AI_HARD_FORBIDDEN").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("安全保护已拦截").fetchSemanticsNodes().isNotEmpty()
         }
+        assertEquals("ERR_AI_HARD_FORBIDDEN", vm.aiMessages.last().guardBlock?.code)
     }
 
     @Test
-    fun test10_aiWindowOpenAiCompatibleLlmFlowExecutesAndProposesConfirmedWrite() {
+    fun test10_assistantOpenAiCompatibleLlmFlowExecutesAndProposesConfirmedWrite() {
         val prof = RouterProfile(
             id = "rt_sz",
             title = "主卧主路由",
@@ -636,7 +638,7 @@ class ZwrtSelfTestSuite {
             }
         }
 
-        composeRule.onNodeWithText("自定义兼容接口 · test-llm").assertIsDisplayed()
+        composeRule.onNodeWithText("自定义接口 · test-llm").assertIsDisplayed()
         vm.sendAiPrompt("帮我把访客热点打开")
 
         composeRule.waitUntil(timeoutMillis = 3000) {
@@ -653,7 +655,7 @@ class ZwrtSelfTestSuite {
     }
 
     @Test
-    fun test11_aiEntryButtonVisibilityToggleWorksInMultiDeviceHome() {
+    fun test11_assistantEntryButtonVisibilityToggleWorksInMultiDeviceHome() {
         val prof = RouterProfile(
             id = "rt_sz",
             title = "主卧主路由",
@@ -669,16 +671,15 @@ class ZwrtSelfTestSuite {
             }
         }
 
-        composeRule.onNodeWithContentDescription("AI 窗口").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("智能助手").assertIsDisplayed()
 
         vm.saveAiWindowConfig(vm.aiWindowConfig.copy(showEntryButton = false))
         composeRule.waitForIdle()
-        assertTrue(composeRule.onAllNodesWithContentDescription("AI 窗口").fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodesWithContentDescription("智能助手").fetchSemanticsNodes().isEmpty())
     }
 
-
     @Test
-    fun test12_aiAutoFetchModelsParsesOpenAiAndOllamaAndUiPicksModel() {
+    fun test12_assistantSimpleAddAutoFetchModelsAndInlinePick() {
         val prof = RouterProfile(
             id = "rt_sz",
             title = "主卧主路由",
@@ -696,7 +697,7 @@ class ZwrtSelfTestSuite {
         val ollamaParsed = AiAssistantEngine.parseModelListResponse("""{"models":[{"name":"qwen2.5:14b"},{"name":"deepseek-r1:8b"}]}""")
         assertEquals(listOf("qwen2.5:14b", "deepseek-r1:8b"), ollamaParsed)
 
-        // 2. Real Compose UI test: add channel -> auto-fetch models -> filter & pick GLM-5.4 -> save
+        // 2. Streamlined consumer UI flow: 1-tap "自定义接口" chip -> paste URL & Key -> "自动获取模型" -> inline tap "GLM-5.4" -> "完成"
         val vm = ZwrtViewModel(app)
         composeRule.setContent {
             ZwrtTheme(darkTheme = false) {
@@ -704,30 +705,28 @@ class ZwrtSelfTestSuite {
             }
         }
 
-        composeRule.onNodeWithText("新增渠道").performClick()
-        composeRule.onNodeWithText("https://api.openai.com/v1").performTextInput("http://127.0.0.1:$serverPort/v1")
+        composeRule.onNodeWithText("助手设置").assertIsDisplayed()
+        composeRule.onNodeWithText("自定义接口").performClick()
+        composeRule.onNodeWithText("https://.../v1").performTextInput("http://127.0.0.1:$serverPort/v1")
         composeRule.onNodeWithText("sk-...").performTextInput("sk-fixture-key")
         composeRule.onNodeWithText("自动获取模型").performClick()
 
         composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithText("已自动获取 5 个模型").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("已获取 5 个模型").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("共 5 个").performClick()
-        composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithText("GLM-5.4").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithText("GLM").performClick()
+        // Inline quick pill pick without extra page hops!
         composeRule.onNodeWithText("GLM-5.4").performClick()
-        composeRule.onNodeWithText("保存渠道").performClick()
+        composeRule.onNodeWithText("完成").performClick()
 
         val persisted = RouterStore(app).getAiWindowConfig()
         assertEquals(1, persisted.channels.size)
         assertEquals("GLM-5.4", persisted.effectiveModel())
+        assertEquals("127.0.0.1", persisted.activeChannel()?.name)
         assertEquals(5, persisted.activeChannel()?.cachedModels?.size)
     }
 
     @Test
-    fun test13_aiMultiChannelManagementAndInChatQuickSwitcher() {
+    fun test13_assistantMultiChannelInChatQuickSwitcher() {
         val prof = RouterProfile(
             id = "rt_sz",
             title = "主卧主路由",
@@ -738,7 +737,7 @@ class ZwrtSelfTestSuite {
 
         val chA = AiChannelProfile(
             id = "ch_a",
-            name = "聚合网关A",
+            name = "中转站A",
             providerId = "custom",
             baseUrl = "http://127.0.0.1:$serverPort/v1",
             apiKey = "sk-fixture-a",
@@ -747,7 +746,7 @@ class ZwrtSelfTestSuite {
         )
         val chB = AiChannelProfile(
             id = "ch_b",
-            name = "官方通道B",
+            name = "官方B",
             providerId = "custom",
             baseUrl = "http://127.0.0.1:$serverPort/v1",
             apiKey = "sk-fixture-b",
@@ -765,24 +764,24 @@ class ZwrtSelfTestSuite {
             }
         }
 
-        composeRule.onNodeWithText("聚合网关A · DeepSeek-V4-Pro").assertIsDisplayed()
-        composeRule.onNodeWithText("聚合网关A · DeepSeek-V4-Pro").performClick()
+        composeRule.onNodeWithText("中转站A · DeepSeek-V4-Pro").assertIsDisplayed()
+        composeRule.onNodeWithText("中转站A · DeepSeek-V4-Pro").performClick()
 
         composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithText("切换模型渠道").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("切换模型").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("官方通道B").performClick()
+        composeRule.onNodeWithText("官方B").performClick()
         composeRule.onNodeWithText("Kimi-K3.2-Flash").performClick()
 
         composeRule.waitUntil(timeoutMillis = 3000) {
-            composeRule.onAllNodesWithText("官方通道B · Kimi-K3.2-Flash").fetchSemanticsNodes().isNotEmpty()
+            composeRule.onAllNodesWithText("官方B · Kimi-K3.2-Flash").fetchSemanticsNodes().isNotEmpty()
         }
         assertEquals("ch_b", vm.aiWindowConfig.activeChannelId)
         assertEquals("Kimi-K3.2-Flash", vm.aiWindowConfig.effectiveModel())
     }
 
     @Test
-    fun test14_aiChannelDeletionFallsBackToRemainingChannelCleanly() {
+    fun test14_assistantChannelDeletionFallsBackCleanly() {
         val prof = RouterProfile(
             id = "rt_sz",
             title = "主卧主路由",
@@ -793,11 +792,11 @@ class ZwrtSelfTestSuite {
 
         val vm = ZwrtViewModel(app)
         vm.upsertAiChannel(
-            AiChannelProfile("ch_1", "主渠道", "custom", "http://127.0.0.1:$serverPort/v1", "sk-1", "DeepSeek-V4-Pro", listOf("DeepSeek-V4-Pro")),
+            AiChannelProfile("ch_1", "主服务", "custom", "http://127.0.0.1:$serverPort/v1", "sk-1", "DeepSeek-V4-Pro", listOf("DeepSeek-V4-Pro")),
             activate = true
         )
         vm.upsertAiChannel(
-            AiChannelProfile("ch_2", "备用渠道", "custom", "http://127.0.0.1:$serverPort/v1", "sk-2", "GLM-5.4", listOf("GLM-5.4")),
+            AiChannelProfile("ch_2", "备用服务", "custom", "http://127.0.0.1:$serverPort/v1", "sk-2", "GLM-5.4", listOf("GLM-5.4")),
             activate = false
         )
         assertEquals("ch_1", vm.aiWindowConfig.activeChannelId)
