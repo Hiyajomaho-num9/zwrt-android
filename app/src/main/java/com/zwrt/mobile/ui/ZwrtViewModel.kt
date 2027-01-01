@@ -300,6 +300,7 @@ class ZwrtViewModel(app: Application) : AndroidViewModel(app) {
             addressDetail = addressDetail.trim()
         )
         store.upsertProfile(updated)
+        RouterSessionEngine.syncProfilesFromStore()
         profiles = store.getProfiles()
         if (activeProfile.id == updated.id) {
             activeProfile = updated

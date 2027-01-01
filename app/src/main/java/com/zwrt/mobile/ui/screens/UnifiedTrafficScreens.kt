@@ -1985,6 +1985,7 @@ fun ClientDetailSubScreen(vm: ZwrtViewModel, mac: String) {
                                             vm.syncParentalNowSuspended()
                                             vm.showToast(if (nextVip) "已开启优先转发" else "已关闭优先转发")
                                         } catch (e: Exception) {
+                                            vm.applyOptimisticVip(macUpper, !nextVip)
                                             vm.refreshParentalNow()
                                             vm.showToast("操作失败: ${e.message}")
                                         } finally {
@@ -2016,6 +2017,7 @@ fun ClientDetailSubScreen(vm: ZwrtViewModel, mac: String) {
                                             )
                                             vm.showToast(if (nextBlocked) "已禁止该终端访问外网" else "已恢复外网访问")
                                         } catch (e: Exception) {
+                                            vm.applyOptimisticClientBlock(macUpper, !nextBlocked)
                                             vm.refreshClientsNow()
                                             vm.showToast("操作失败: ${e.message}")
                                         } finally {

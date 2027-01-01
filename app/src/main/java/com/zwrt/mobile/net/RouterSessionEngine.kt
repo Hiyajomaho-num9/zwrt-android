@@ -255,6 +255,28 @@ object RouterSessionEngine {
 
     // ======================= PROFILE MANAGEMENT =======================
 
+    fun syncProfilesFromStore(context: Context? = null, resetTransport: Boolean = false) {
+        if (context != null) {
+            val ctx = context.applicationContext
+            appContext = ctx
+            storeRef = RouterStore(ctx)
+        }
+        val st = requireStore()
+        val list = st.getProfiles()
+        val active = st.getActiveProfile()
+        _profiles.value = list
+        _activeProfile.value = active
+        if (resetTransport) {
+            nonHomeWifiHandles.clear()
+            closeActiveTransport(resetChannelUi = true)
+            _snapshot.value = SessionSnapshot(
+                profileId = active.id,
+                channel = ActiveChannel.OFFLINE,
+                overview = OverviewState(model = active.title)
+            )
+        }
+    }
+
     fun reloadAndSwitchProfile(profile: RouterProfile, caps: RouterCapabilities? = null) {
         val st = requireStore()
         _profiles.value = st.getProfiles()
